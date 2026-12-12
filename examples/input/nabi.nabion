@@ -1,0 +1,12 @@
+Package {
+    name: "input",
+    version: "0.1.0",
+    nabi_version: "0.2.0",
+    toolchain: "0.2",
+    description: "Print keyboard, mouse and gamepad events of an SDL window",
+    license: "MIT OR Apache-2.0",
+    publish: false,
+    deps: {
+        "sdl": Dep::path("../.."),
+    },
+}

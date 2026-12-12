@@ -1,0 +1,126 @@
+//! A window, and the native handles a GPU surface is made from.
+
+use bare::ffi::CString;
+use bare::ptr::{CPtr, addr_of};
+use pkg::context::{SdlError, error, text};
+use pkg::sys;
+
+pub const WINDOW_FULLSCREEN: u64 = sys::SDL_WINDOW_FULLSCREEN;
+pub const WINDOW_HIDDEN: u64 = sys::SDL_WINDOW_HIDDEN;
+pub const WINDOW_RESIZABLE: u64 = sys::SDL_WINDOW_RESIZABLE;
+pub const WINDOW_HIGH_PIXEL_DENSITY: u64 = sys::SDL_WINDOW_HIGH_PIXEL_DENSITY;
+
+/// What a GPU API needs to draw into a window (`Window::native`).
+pub enum NativeHandle {
+    /// macOS: the `CAMetalLayer*` of the window's Metal view.
+    Metal { layer: CPtr<c_void>; },
+    /// Linux on X11: the `Display*` and the `Window` XID.
+    Xlib { display: CPtr<c_void>; window: u64; },
+    /// Linux on Wayland: the `wl_display*` and `wl_surface*`.
+    Wayland { display: CPtr<c_void>; surface: CPtr<c_void>; },
+    /// Windows: the `HWND` and its `HINSTANCE`.
+    Win32 { hwnd: CPtr<c_void>; hinstance: CPtr<c_void>; },
+}
+
+/// An SDL window. Dropping it destroys it (and its Metal view).
+pub struct Window {
+    raw: CPtr<sys::SDL_Window>;
+    metal: CPtr<c_void>;
+}
+
+impl !Send for Window {}
+impl !Sync for Window {}
+
+impl Window {
+    /// A `w` x `h` window (in screen coordinates) titled `title`, with
+    /// `WINDOW_*` flags. On macOS (Cocoa) it is made for Metal.
+    pub fn new(title: str, w: i32, h: i32, flags: u64) throws (SdlError) -> Window {
+        let t = try! CString::new(title);
+        let cocoa = text(unsafe { sys::SDL_GetCurrentVideoDriver() }) == "cocoa";
+        let f = if cocoa { flags | sys::SDL_WINDOW_METAL } else { flags };
+        let raw = unsafe { sys::SDL_CreateWindow(t.as_cptr(), w, h, f) };
+        if raw.is_null() {
+            throw error("SDL_CreateWindow");
+        }
+        Window { raw, metal: CPtr::null() }
+    }
+
+    /// The `SDL_Window*`, for `sys` calls; valid while `self` is.
+    pub fn raw(self) -> CPtr<sys::SDL_Window> { self.raw }
+
+    /// SDL's id of the window (`windowID` of its events).
+    pub fn id(self) -> u32 { unsafe { sys::SDL_GetWindowID(self.raw) } }
+
+    /// The size in screen coordinates.
+    pub fn size(self) -> (i32, i32) {
+        let (w, h) = (0i32, 0i32);
+        unsafe { sys::SDL_GetWindowSize(self.raw, CPtr::from_ptr(addr_of(w)), CPtr::from_ptr(addr_of(h))) };
+        (w, h)
+    }
+
+    /// The size in pixels: what a swap chain is configured with.
+    pub fn size_in_pixels(self) -> (i32, i32) {
+        let (w, h) = (0i32, 0i32);
+        unsafe { sys::SDL_GetWindowSizeInPixels(self.raw, CPtr::from_ptr(addr_of(w)), CPtr::from_ptr(addr_of(h))) };
+        (w, h)
+    }
+
+    pub fn set_title(self, title: str) {
+        let t = try! CString::new(title);
+        unsafe { sys::SDL_SetWindowTitle(self.raw, t.as_cptr()) };
+    }
+
+    pub fn show(self) { unsafe { sys::SDL_ShowWindow(self.raw) }; }
+
+    /// Raise it above other windows and give it the input focus.
+    pub fn raise(self) { unsafe { sys::SDL_RaiseWindow(self.raw) }; }
+
+    /// The native handle to make a GPU surface from. On macOS the first
+    /// call makes the window's Metal view, which lives as long as the
+    /// window. Throws when the video driver is none of the four.
+    pub fn native(ref self) throws (SdlError) -> NativeHandle {
+        let driver = text(unsafe { sys::SDL_GetCurrentVideoDriver() });
+        if driver == "cocoa" {
+            if self.metal.is_null() {
+                self.metal = unsafe { sys::SDL_Metal_CreateView(self.raw) };
+                if self.metal.is_null() {
+                    throw error("SDL_Metal_CreateView");
+                }
+            }
+            return NativeHandle::Metal { layer: unsafe { sys::SDL_Metal_GetLayer(self.metal) } };
+        }
+        let props = unsafe { sys::SDL_GetWindowProperties(self.raw) };
+        let ptr = |name: str| -> CPtr<c_void> {
+            let n = try! CString::new(name);
+            unsafe { sys::SDL_GetPointerProperty(props, n.as_cptr(), CPtr::null()) }
+        };
+        let num = |name: str| -> i64 {
+            let n = try! CString::new(name);
+            unsafe { sys::SDL_GetNumberProperty(props, n.as_cptr(), 0) }
+        };
+        match driver {
+            "x11" => NativeHandle::Xlib {
+                display: ptr(sys::SDL_PROP_WINDOW_X11_DISPLAY_POINTER),
+                window: num(sys::SDL_PROP_WINDOW_X11_WINDOW_NUMBER) as u64,
+            },
+            "wayland" => NativeHandle::Wayland {
+                display: ptr(sys::SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER),
+                surface: ptr(sys::SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER),
+            },
+            "windows" => NativeHandle::Win32 {
+                hwnd: ptr(sys::SDL_PROP_WINDOW_WIN32_HWND_POINTER),
+                hinstance: ptr(sys::SDL_PROP_WINDOW_WIN32_INSTANCE_POINTER),
+            },
+            d => throw SdlError { what: "Window::native", message: f"no native surface for video driver `{d}`" },
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(ref self) {
+        if !self.metal.is_null() {
+            unsafe { sys::SDL_Metal_DestroyView(self.metal) };
+        }
+        unsafe { sys::SDL_DestroyWindow(self.raw) };
+    }
+}

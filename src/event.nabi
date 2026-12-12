@@ -1,0 +1,180 @@
+//! Events, decoded from `SDL_Event` into one Nabi type each.
+
+use bare::mem::MaybeUninit;
+use bare::ptr::{CPtr, addr_of};
+use pkg::context::text;
+use pkg::sys;
+
+pub const KEY_ESCAPE: u32 = sys::SDLK_ESCAPE;
+pub const KEY_SPACE: u32 = sys::SDLK_SPACE;
+pub const KEY_RETURN: u32 = sys::SDLK_RETURN;
+pub const KEY_LEFT: u32 = sys::SDLK_LEFT;
+pub const KEY_RIGHT: u32 = sys::SDLK_RIGHT;
+pub const KEY_UP: u32 = sys::SDLK_UP;
+pub const KEY_DOWN: u32 = sys::SDLK_DOWN;
+
+pub const MOUSE_LEFT: u8 = sys::SDL_BUTTON_LEFT;
+pub const MOUSE_MIDDLE: u8 = sys::SDL_BUTTON_MIDDLE;
+pub const MOUSE_RIGHT: u8 = sys::SDL_BUTTON_RIGHT;
+
+// SDL_GamepadButton and SDL_GamepadAxis are `int`; their events carry a
+// byte.
+pub const BUTTON_SOUTH: u8 = sys::SDL_GAMEPAD_BUTTON_SOUTH as u8;
+pub const BUTTON_EAST: u8 = sys::SDL_GAMEPAD_BUTTON_EAST as u8;
+pub const BUTTON_WEST: u8 = sys::SDL_GAMEPAD_BUTTON_WEST as u8;
+pub const BUTTON_NORTH: u8 = sys::SDL_GAMEPAD_BUTTON_NORTH as u8;
+pub const BUTTON_START: u8 = sys::SDL_GAMEPAD_BUTTON_START as u8;
+pub const AXIS_LEFTX: u8 = sys::SDL_GAMEPAD_AXIS_LEFTX as u8;
+pub const AXIS_LEFTY: u8 = sys::SDL_GAMEPAD_AXIS_LEFTY as u8;
+pub const AXIS_RIGHTX: u8 = sys::SDL_GAMEPAD_AXIS_RIGHTX as u8;
+pub const AXIS_RIGHTY: u8 = sys::SDL_GAMEPAD_AXIS_RIGHTY as u8;
+pub const AXIS_LEFT_TRIGGER: u8 = sys::SDL_GAMEPAD_AXIS_LEFT_TRIGGER as u8;
+pub const AXIS_RIGHT_TRIGGER: u8 = sys::SDL_GAMEPAD_AXIS_RIGHT_TRIGGER as u8;
+
+/// The app was asked to quit (the last window closed, Cmd-Q, SIGINT).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quit {}
+
+/// A key went down or up. `key` is the layout's keycode (`KEY_*`,
+/// `sys::SDLK_*`), `scancode` the physical key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Key {
+    pub window: u32;
+    pub key: u32;
+    pub scancode: u32;
+    pub mods: u16;
+    pub down: bool;
+    pub repeat: bool;
+}
+
+/// The mouse moved to `x`, `y` (window coordinates) by `dx`, `dy`;
+/// `buttons` is the held buttons' mask.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MouseMotion {
+    pub window: u32;
+    pub x: f32;
+    pub y: f32;
+    pub dx: f32;
+    pub dy: f32;
+    pub buttons: u32;
+}
+
+/// A mouse button (`MOUSE_*`) went down or up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MouseButton {
+    pub window: u32;
+    pub button: u8;
+    pub down: bool;
+    pub clicks: u8;
+    pub x: f32;
+    pub y: f32;
+}
+
+/// The wheel turned by `x`, `y` (positive y away from the user).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MouseWheel {
+    pub window: u32;
+    pub x: f32;
+    pub y: f32;
+}
+
+/// The window's size in pixels changed: reconfigure the swap chain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowResized {
+    pub window: u32;
+    pub width: i32;
+    pub height: i32;
+}
+
+/// A gamepad was plugged in: `Gamepad::open(id)` it to read it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GamepadAdded { pub id: u32; }
+
+/// A gamepad was unplugged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GamepadRemoved { pub id: u32; }
+
+/// An opened gamepad's button (`BUTTON_*`) went down or up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GamepadButton {
+    pub id: u32;
+    pub button: u8;
+    pub down: bool;
+}
+
+/// An opened gamepad's axis (`AXIS_*`) moved: sticks -32768..32767,
+/// triggers 0..32767.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GamepadAxis {
+    pub id: u32;
+    pub axis: u8;
+    pub value: i16;
+}
+
+/// Any other event, by its `SDL_EventType`; `sys` decodes the rest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Other { pub kind: u32; }
+
+/// One event.
+pub type Event = Quit | Key | MouseMotion | MouseButton | MouseWheel | WindowResized
+    | GamepadAdded | GamepadRemoved | GamepadButton | GamepadAxis | Other;
+
+/// The next pending event, or `none` when the queue is empty. Call it
+/// on the main thread.
+pub fn poll_event() -> Event | none {
+    let ev = unsafe { MaybeUninit::<sys::SDL_Event>::zeroed().assume_init() };
+    if !unsafe { sys::SDL_PollEvent(CPtr::from_ptr(addr_of(ev))) } {
+        return none;
+    }
+    decode(ev)
+}
+
+/// Every pending event, oldest first.
+pub fn poll_events() -> List<Event> {
+    let out: List<Event> = [];
+    while let e: Event = poll_event() {
+        out.push(e);
+    }
+    out
+}
+
+/// The name of keycode `key` ("Escape", "A"); "" for none.
+pub fn key_name(key: u32) -> str { text(unsafe { sys::SDL_GetKeyName(key) }) }
+
+fn decode(ev: sys::SDL_Event) -> Event {
+    let kind = unsafe { ev.type_ };
+    match kind {
+        k if k == sys::SDL_EVENT_QUIT => Quit {},
+        k if k == sys::SDL_EVENT_KEY_DOWN || k == sys::SDL_EVENT_KEY_UP => {
+            let k = unsafe { ev.key };
+            Key { window: k.windowID, key: k.key, scancode: k.scancode, mods: k.mod_, down: k.down, repeat: k.repeat }
+        },
+        k if k == sys::SDL_EVENT_MOUSE_MOTION => {
+            let m = unsafe { ev.motion };
+            MouseMotion { window: m.windowID, x: m.x, y: m.y, dx: m.xrel, dy: m.yrel, buttons: m.state }
+        },
+        k if k == sys::SDL_EVENT_MOUSE_BUTTON_DOWN || k == sys::SDL_EVENT_MOUSE_BUTTON_UP => {
+            let b = unsafe { ev.button };
+            MouseButton { window: b.windowID, button: b.button, down: b.down, clicks: b.clicks, x: b.x, y: b.y }
+        },
+        k if k == sys::SDL_EVENT_MOUSE_WHEEL => {
+            let w = unsafe { ev.wheel };
+            MouseWheel { window: w.windowID, x: w.x, y: w.y }
+        },
+        k if k == sys::SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => {
+            let w = unsafe { ev.window };
+            WindowResized { window: w.windowID, width: w.data1, height: w.data2 }
+        },
+        k if k == sys::SDL_EVENT_GAMEPAD_ADDED => GamepadAdded { id: unsafe { ev.gdevice.which } },
+        k if k == sys::SDL_EVENT_GAMEPAD_REMOVED => GamepadRemoved { id: unsafe { ev.gdevice.which } },
+        k if k == sys::SDL_EVENT_GAMEPAD_BUTTON_DOWN || k == sys::SDL_EVENT_GAMEPAD_BUTTON_UP => {
+            let b = unsafe { ev.gbutton };
+            GamepadButton { id: b.which, button: b.button, down: b.down }
+        },
+        k if k == sys::SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+            let a = unsafe { ev.gaxis };
+            GamepadAxis { id: a.which, axis: a.axis, value: a.value }
+        },
+        _ => Other { kind },
+    }
+}

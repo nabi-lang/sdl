@@ -1,0 +1,70 @@
+//! SDL's lifetime: `init` and, when the `Sdl` it returns is released,
+//! `SDL_Quit`.
+
+use bare::ffi::{CStr, CString};
+use bare::ptr::CPtr;
+use pkg::sys;
+
+pub const INIT_AUDIO: u32 = sys::SDL_INIT_AUDIO;
+pub const INIT_VIDEO: u32 = sys::SDL_INIT_VIDEO;
+pub const INIT_JOYSTICK: u32 = sys::SDL_INIT_JOYSTICK;
+pub const INIT_GAMEPAD: u32 = sys::SDL_INIT_GAMEPAD;
+pub const INIT_EVENTS: u32 = sys::SDL_INIT_EVENTS;
+
+/// A failed SDL call: what was asked, and `SDL_GetError`'s text.
+#[derive(Debug, Error, PartialEq)]
+#[display("{self.what}: {self.message}")]
+pub struct SdlError {
+    pub what: str;
+    pub message: str;
+}
+
+/// The subsystems `init` started; dropping it shuts SDL down.
+pub struct Sdl {
+    flags: u32;
+}
+
+impl !Send for Sdl {}
+impl !Sync for Sdl {}
+
+impl Sdl {
+    /// The subsystems asked for at `init`.
+    pub fn flags(self) -> u32 { self.flags }
+}
+
+impl Drop for Sdl {
+    fn drop(ref self) { unsafe { sys::SDL_Quit() } }
+}
+
+/// Start the subsystems in `flags` (`INIT_VIDEO | INIT_GAMEPAD`). Call it
+/// on the main thread.
+pub fn init(flags: u32) throws (SdlError) -> Sdl {
+    if !unsafe { sys::SDL_Init(flags) } {
+        throw error("SDL_Init");
+    }
+    Sdl { flags }
+}
+
+/// `SDL_GetError` as an `SdlError` for `what`.
+pub fn error(what: str) -> SdlError {
+    SdlError { what, message: text(unsafe { sys::SDL_GetError() }) }
+}
+
+/// The platform SDL was built for ("macOS", "Linux", "Windows").
+pub fn platform() -> str { text(unsafe { sys::SDL_GetPlatform() }) }
+
+/// Set an SDL hint (`SDL_HINT_*`, a `sys` const) before the subsystem
+/// reading it starts; `false` if SDL refused it.
+pub fn set_hint(name: str, value: str) -> bool {
+    let n = try! CString::new(name);
+    let v = try! CString::new(value);
+    unsafe { sys::SDL_SetHint(n.as_cptr(), v.as_cptr()) }
+}
+
+/// The C string at `p` as a `str`; "" for null or invalid UTF-8.
+pub(pkg) fn text(p: CPtr<c_char>) -> str {
+    match unsafe { CStr::from_cptr(p) } {
+        c: CStr => try? c.to_str() ?? "",
+        none => "",
+    }
+}

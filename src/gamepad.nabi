@@ -1,0 +1,61 @@
+//! Gamepads: the connected ones, and an opened one's state.
+
+use bare::ptr::{CPtr, ConstPtr, addr_of};
+use pkg::context::{SdlError, error, text};
+use pkg::sys;
+
+/// The ids of the gamepads connected now.
+pub fn gamepads() -> List<u32> {
+    let n = 0i32;
+    let ids = unsafe { sys::SDL_GetGamepads(CPtr::from_ptr(addr_of(n))) };
+    let out: List<u32> = List::with_capacity(n as usize);
+    let at = match ids.cast::<u32>().as_const() {
+        p: ConstPtr<u32> => p.as_many(),
+        none => return out,
+    };
+    for i in 0..n as usize {
+        out.push(unsafe { at.read(i) });
+    }
+    unsafe { sys::SDL_free(ids.cast()) };
+    out
+}
+
+/// An opened gamepad; its button and axis events come only while it is
+/// open. Dropping it closes it.
+pub struct Gamepad {
+    raw: CPtr<sys::SDL_Gamepad>;
+}
+
+impl !Send for Gamepad {}
+impl !Sync for Gamepad {}
+
+impl Gamepad {
+    /// Open gamepad `id` (from `gamepads` or `GamepadAdded`).
+    pub fn open(id: u32) throws (SdlError) -> Gamepad {
+        let raw = unsafe { sys::SDL_OpenGamepad(id) };
+        if raw.is_null() {
+            throw error("SDL_OpenGamepad");
+        }
+        Gamepad { raw }
+    }
+
+    pub fn id(self) -> u32 { unsafe { sys::SDL_GetGamepadID(self.raw) } }
+
+    pub fn name(self) -> str { text(unsafe { sys::SDL_GetGamepadName(self.raw) }) }
+
+    /// Axis `AXIS_*` now: sticks -32768..32767, triggers 0..32767.
+    pub fn axis(self, axis: u8) -> i16 { unsafe { sys::SDL_GetGamepadAxis(self.raw, axis as c_int) } }
+
+    /// Whether button `BUTTON_*` is held now.
+    pub fn button(self, button: u8) -> bool { unsafe { sys::SDL_GetGamepadButton(self.raw, button as c_int) } }
+
+    /// Rumble the low and high frequency motors (0..65535) for `ms`;
+    /// `false` when the gamepad has none.
+    pub fn rumble(self, low: u16, high: u16, ms: u32) -> bool {
+        unsafe { sys::SDL_RumbleGamepad(self.raw, low, high, ms) }
+    }
+}
+
+impl Drop for Gamepad {
+    fn drop(ref self) { unsafe { sys::SDL_CloseGamepad(self.raw) } }
+}

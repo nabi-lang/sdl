@@ -1,0 +1,35 @@
+//! Open a window and print its input events until it is closed or Esc
+//! is pressed. Gamepads are opened as they are plugged in.
+
+fn main() throws {
+    using ctx = try sdl::init(sdl::INIT_VIDEO | sdl::INIT_GAMEPAD),
+          window = try sdl::Window::new("sdl input", 640, 400, sdl::WINDOW_RESIZABLE) {
+        println(f"{sdl::platform()}: window {window.id()}, {sdl::gamepads().len()} gamepads, subsystems {ctx.flags():#x}");
+        let pads: List<sdl::Gamepad> = [];
+        let running = true;
+        while running {
+            for e in sdl::poll_events() {
+                match e {
+                    _: sdl::Quit => running = false,
+                    k: sdl::Key => {
+                        if !k.repeat { println(f"key {sdl::key_name(k.key)} {if k.down { "down" } else { "up" }}"); }
+                        if k.down && k.key == sdl::KEY_ESCAPE { running = false; }
+                    },
+                    b: sdl::MouseButton => println(f"mouse {b.button} {if b.down { "down" } else { "up" }} at {b.x:.0},{b.y:.0}"),
+                    w: sdl::MouseWheel => println(f"wheel {w.x} {w.y}"),
+                    r: sdl::WindowResized => println(f"resized to {r.width}x{r.height} pixels"),
+                    g: sdl::GamepadAdded => {
+                        let pad = try sdl::Gamepad::open(g.id);
+                        println(f"gamepad {g.id} added: {pad.name()}");
+                        pads.push(pad);
+                    },
+                    g: sdl::GamepadRemoved => println(f"gamepad {g.id} removed"),
+                    b: sdl::GamepadButton => println(f"gamepad {b.id} button {b.button} {if b.down { "down" } else { "up" }}"),
+                    a: sdl::GamepadAxis => if a.value > 8000 || a.value < -8000 { println(f"gamepad {a.id} axis {a.axis} {a.value}"); },
+                    _ => {},
+                }
+            }
+            sdl::delay_ns(4000000);
+        }
+    }
+}

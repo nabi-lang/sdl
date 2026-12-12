@@ -1,0 +1,9 @@
+Native {
+    name: "sdl3",
+    version: "3.4.22",
+    deps: {},
+    targets: {
+        "aarch64-apple-darwin": Artifact { url: "sdl3-3.4.22-aarch64-apple-darwin.tgz", sha256: "e7e693c373c844d73989b490caee11711face3668ad058d4a94ced0470a08ac4", links: { "SDL3": "dylib" }, runtime: ["lib/libSDL3.0.dylib"] },
+    },
+    yanked: false,
+}

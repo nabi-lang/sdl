@@ -1,0 +1,49 @@
+//! SDL3 for Nabi: a window to draw in, the events of keyboard, mouse and
+//! gamepads as a sum type, and timing. `sys` is the whole SDL3 API as
+//! bindgen writes it, for what the safe layer does not cover.
+//!
+//! ```nabi norun
+//! using ctx = try sdl::init(sdl::INIT_VIDEO | sdl::INIT_GAMEPAD),
+//!       win = try sdl::Window::new("demo", 800, 600, sdl::WINDOW_RESIZABLE) {
+//!     let running = true;
+//!     while running {
+//!         for e in sdl::poll_events() {
+//!             match e {
+//!                 _: sdl::Quit => running = false,
+//!                 k: sdl::Key => if k.down && k.key == sdl::KEY_ESCAPE { running = false; },
+//!                 _ => {},
+//!             }
+//!         }
+//!     }
+//! }
+//! ```
+//!
+//! SDL's video and event calls belong to the main thread: call them from
+//! `main`, never from a spawned task. Windows and gamepads are `!Send`.
+
+// The raw SDL3 API, as tools/bindgen.sh writes it from include/SDL3/SDL.h:
+// one file per target.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path("sys/aarch64_apple_darwin.nabi")]
+pub mod sys;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path("sys/x86_64_unknown_linux_gnu.nabi")]
+pub mod sys;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[path("sys/aarch64_unknown_linux_gnu.nabi")]
+pub mod sys;
+
+mod context;
+mod event;
+mod gamepad;
+mod time;
+mod window;
+
+pub use context::{INIT_AUDIO, INIT_EVENTS, INIT_GAMEPAD, INIT_JOYSTICK, INIT_VIDEO, Sdl, SdlError, error, init, platform, set_hint};
+pub use event::{Event, GamepadAdded, GamepadAxis, GamepadButton, GamepadRemoved, Key, MouseButton, MouseMotion, MouseWheel, Other, Quit, WindowResized, poll_event, poll_events};
+pub use event::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_SPACE, KEY_UP, key_name};
+pub use event::{AXIS_LEFT_TRIGGER, AXIS_LEFTX, AXIS_LEFTY, AXIS_RIGHT_TRIGGER, AXIS_RIGHTX, AXIS_RIGHTY};
+pub use event::{BUTTON_EAST, BUTTON_NORTH, BUTTON_SOUTH, BUTTON_START, BUTTON_WEST, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
+pub use gamepad::{Gamepad, gamepads};
+pub use time::{delay_ns, performance_counter, performance_frequency, ticks_ns};
+pub use window::{NativeHandle, WINDOW_FULLSCREEN, WINDOW_HIDDEN, WINDOW_HIGH_PIXEL_DENSITY, WINDOW_RESIZABLE, Window};

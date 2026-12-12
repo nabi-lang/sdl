@@ -1,0 +1,15 @@
+//! Clocks and sleeping.
+
+use pkg::sys;
+
+/// Nanoseconds since SDL started.
+pub fn ticks_ns() -> u64 { unsafe { sys::SDL_GetTicksNS() } }
+
+/// The high-resolution counter, in `performance_frequency` ticks per
+/// second.
+pub fn performance_counter() -> u64 { unsafe { sys::SDL_GetPerformanceCounter() } }
+
+pub fn performance_frequency() -> u64 { unsafe { sys::SDL_GetPerformanceFrequency() } }
+
+/// Sleep for at least `ns` nanoseconds.
+pub fn delay_ns(ns: u64) { unsafe { sys::SDL_DelayNS(ns) } }

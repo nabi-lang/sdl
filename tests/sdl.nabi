@@ -1,0 +1,84 @@
+// Headless tests: SDL's dummy video driver, events pushed by hand.
+
+use bare::mem::MaybeUninit;
+use bare::ptr::{CPtr, addr_of};
+use pkg::sys;
+
+fn expect(ok: bool, what: str) {
+    if !ok { panic(f"check failed: {what}"); }
+}
+
+fn push_key(key: u32, down: bool) {
+    let ev = unsafe { MaybeUninit::<sys::SDL_Event>::zeroed().assume_init() };
+    let k = unsafe { ev.key };
+    k.type_ = if down { sys::SDL_EVENT_KEY_DOWN } else { sys::SDL_EVENT_KEY_UP };
+    k.key = key;
+    k.down = down;
+    unsafe { ev.key = k };
+    expect(unsafe { sys::SDL_PushEvent(CPtr::from_ptr(addr_of(ev))) }, "SDL_PushEvent");
+}
+
+fn push_axis(id: u32, axis: u8, value: i16) {
+    let ev = unsafe { MaybeUninit::<sys::SDL_Event>::zeroed().assume_init() };
+    let a = unsafe { ev.gaxis };
+    a.type_ = sys::SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    a.which = id;
+    a.axis = axis;
+    a.value = value;
+    unsafe { ev.gaxis = a };
+    expect(unsafe { sys::SDL_PushEvent(CPtr::from_ptr(addr_of(ev))) }, "SDL_PushEvent");
+}
+
+// One test: SDL wants a single thread for video and events.
+#[test]
+fn window_events_and_time() {
+    expect(pkg::set_hint(sys::SDL_HINT_VIDEO_DRIVER, "dummy"), "hint");
+    using ctx = try! pkg::init(pkg::INIT_VIDEO | pkg::INIT_GAMEPAD) {
+        expect(ctx.flags() & pkg::INIT_VIDEO != 0, "flags");
+        expect(pkg::platform() != "", "platform");
+
+        using win = try! pkg::Window::new("test", 320, 200, pkg::WINDOW_HIDDEN) {
+            let (w, h) = win.size();
+            expect(w == 320 && h == 200, f"size {w}x{h}");
+            let (pw, ph) = win.size_in_pixels();
+            expect(pw >= 320 && ph >= 200, f"pixels {pw}x{ph}");
+            expect(win.id() != 0, "id");
+            win.set_title("renamed");
+            // The dummy driver has no surface to give.
+            let native = try? win.native();
+            expect(native is none, "native");
+        }
+
+        _ = pkg::poll_events();
+        push_key(pkg::KEY_ESCAPE, true);
+        push_key(pkg::KEY_SPACE, false);
+        push_axis(7, pkg::AXIS_LEFTX, -32768);
+        let got = pkg::poll_events();
+        expect(got.len() == 3, f"3 events, got {got.len()}");
+        match got[0] {
+            k: pkg::Key => expect(k.down && k.key == pkg::KEY_ESCAPE, "escape down"),
+            e => panic(f"want a key, got {e:?}"),
+        }
+        match got[1] {
+            k: pkg::Key => expect(!k.down && k.key == pkg::KEY_SPACE, "space up"),
+            e => panic(f"want a key, got {e:?}"),
+        }
+        match got[2] {
+            a: pkg::GamepadAxis => expect(a.id == 7 && a.axis == pkg::AXIS_LEFTX && a.value == -32768, "axis"),
+            e => panic(f"want an axis, got {e:?}"),
+        }
+        expect(pkg::poll_event() is none, "empty queue");
+        expect(pkg::key_name(pkg::KEY_ESCAPE) == "Escape", f"key name {pkg::key_name(pkg::KEY_ESCAPE)}");
+
+        // No gamepad on a test machine; opening a bogus id fails.
+        let pads = pkg::gamepads();
+        expect(pads.len() < 64, "gamepads");
+        let bad = try? pkg::Gamepad::open(0xfffffff0);
+        expect(bad is none, "bogus gamepad");
+
+        let t0 = pkg::ticks_ns();
+        pkg::delay_ns(2000000);
+        expect(pkg::ticks_ns() - t0 >= 2000000, "delay");
+        expect(pkg::performance_frequency() > 0 && pkg::performance_counter() > 0, "counter");
+    }
+}

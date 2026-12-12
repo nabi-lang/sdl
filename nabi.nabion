@@ -1,0 +1,17 @@
+Package {
+    name: "sdl",
+    version: "0.1.0",
+    nabi_version: "0.2.0",
+    toolchain: "0.2",
+    description: "SDL3 for Nabi: windows, events, keyboard, mouse and gamepad input, timing, and the raw SDL3 API",
+    license: "MIT OR Apache-2.0",
+    repository: "https://github.com/nabi-lang/sdl",
+    keywords: ["sdl", "window", "input", "gamepad", "game"],
+    categories: ["game-development", "gui", "api-bindings"],
+    links: "SDL3",
+    deps: {},
+    native: {
+        "sdl3": Dep::native(url: "native/sdl3.nabion", sha256: "6e1fd0959a814adab52e9a929351f5cb6b1b449cfa433759b1de3452629b4bf8"),
+    },
+    c: { sources: ["c/shim.c"], include: ["include"] },
+}
