@@ -18,7 +18,7 @@ aarch64-unknown-linux-gnu.
 
 ## Usage
 
-```nabi
+```nabi norun
 fn main() throws {
     using ctx = try sdl::init(sdl::INIT_VIDEO | sdl::INIT_GAMEPAD),
           window = try sdl::Window::new("demo", 800, 600, sdl::WINDOW_RESIZABLE) {
