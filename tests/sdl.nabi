@@ -1,8 +1,8 @@
 // Headless tests: SDL's dummy video driver, events pushed by hand.
 
+use pkg::sys;
 use bare::mem::MaybeUninit;
 use bare::ptr::{CPtr, addr_of};
-use pkg::sys;
 
 fn expect(ok: bool, what: str) {
     if !ok { panic(f"check failed: {what}"); }

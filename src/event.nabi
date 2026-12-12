@@ -1,9 +1,9 @@
 //! Events, decoded from `SDL_Event` into one Nabi type each.
 
-use bare::mem::MaybeUninit;
-use bare::ptr::{CPtr, addr_of};
 use pkg::context::text;
 use pkg::sys;
+use bare::mem::MaybeUninit;
+use bare::ptr::{CPtr, addr_of};
 
 pub const KEY_ESCAPE: u32 = sys::SDLK_ESCAPE;
 pub const KEY_SPACE: u32 = sys::SDLK_SPACE;

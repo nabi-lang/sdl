@@ -3,7 +3,7 @@
 
 fn main() throws {
     using ctx = try sdl::init(sdl::INIT_VIDEO | sdl::INIT_GAMEPAD),
-          window = try sdl::Window::new("sdl input", 640, 400, sdl::WINDOW_RESIZABLE) {
+    window = try sdl::Window::new("sdl input", 640, 400, sdl::WINDOW_RESIZABLE) {
         println(f"{sdl::platform()}: window {window.id()}, {sdl::gamepads().len()} gamepads, subsystems {ctx.flags():#x}");
         let pads: List<sdl::Gamepad> = [];
         let running = true;

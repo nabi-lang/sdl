@@ -1,8 +1,8 @@
 //! Gamepads: the connected ones, and an opened one's state.
 
-use bare::ptr::{CPtr, ConstPtr, addr_of};
 use pkg::context::{SdlError, error, text};
 use pkg::sys;
+use bare::ptr::{CPtr, ConstPtr, addr_of};
 
 /// The ids of the gamepads connected now.
 pub fn gamepads() -> List<u32> {

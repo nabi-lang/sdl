@@ -1,9 +1,9 @@
 //! SDL's lifetime: `init` and, when the `Sdl` it returns is released,
 //! `SDL_Quit`.
 
+use pkg::sys;
 use bare::ffi::{CStr, CString};
 use bare::ptr::CPtr;
-use pkg::sys;
 
 pub const INIT_AUDIO: u32 = sys::SDL_INIT_AUDIO;
 pub const INIT_VIDEO: u32 = sys::SDL_INIT_VIDEO;

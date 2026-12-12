@@ -1,9 +1,9 @@
 //! A window, and the native handles a GPU surface is made from.
 
-use bare::ffi::CString;
-use bare::ptr::{CPtr, addr_of};
 use pkg::context::{SdlError, error, text};
 use pkg::sys;
+use bare::ffi::CString;
+use bare::ptr::{CPtr, addr_of};
 
 pub const WINDOW_FULLSCREEN: u64 = sys::SDL_WINDOW_FULLSCREEN;
 pub const WINDOW_HIDDEN: u64 = sys::SDL_WINDOW_HIDDEN;
