@@ -28,11 +28,13 @@ for t in $targets; do
 	esac
 	# Window positions and the macros the functions take as `int`.
 	# Scancodes 400-500 are SDL's to hand out at run time, so
-	# SDL_Scancode stays an integer.
+	# SDL_Scancode stays an integer. _m_prefetch is SDL's stand-in for
+	# an intrinsic clang on Windows lacks, not SDL API.
 	"$NABI" bindgen include/SDL3/SDL.h --target "$t" -o "$out" \
 		--c-shim c/shim.c \
 		--block-header 'SDL3/SDL_oldnames.h' \
 		--int-enum SDL_Scancode \
+		--block _m_prefetch \
 		--const-type 'SDL_WINDOWPOS_*=c_int' \
 		--const-type 'SDL_BUTTON_LEFT=u8' --const-type 'SDL_BUTTON_MIDDLE=u8' \
 		--const-type 'SDL_BUTTON_RIGHT=u8' --const-type 'SDL_BUTTON_X?=u8' \
