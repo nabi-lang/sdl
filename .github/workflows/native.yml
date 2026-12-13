@@ -76,7 +76,7 @@ jobs:
           h=$(find "$RUNNER_TEMP/native/build-${{ matrix.target }}" -name SDL_build_config.h | head -1)
           for d in SDL_VIDEO_DRIVER_X11 SDL_VIDEO_DRIVER_WAYLAND SDL_VIDEO_VULKAN SDL_VIDEO_OPENGL_EGL \
             SDL_AUDIO_DRIVER_ALSA SDL_AUDIO_DRIVER_PULSEAUDIO SDL_AUDIO_DRIVER_PIPEWIRE \
-            SDL_USE_LIBDBUS SDL_USE_LIBUDEV SDL_HAVE_LIBDECOR_H; do
+            HAVE_DBUS_DBUS_H HAVE_IBUS_IBUS_H HAVE_LIBUDEV_H HAVE_LIBDECOR_H HAVE_LIBURING_H; do
             grep -q "^#define $d" "$h" || { echo "::error::$d is not set"; exit 1; }
           done
       - name: Check the glibc versions
