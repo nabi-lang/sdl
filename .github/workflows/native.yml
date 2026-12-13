@@ -1,0 +1,226 @@
+# The native package sdl3: SDL3 built from source for every target,
+# attached to a GitHub release, then published to packages.nabi-lang.org
+# with `nabi publish --native`. A native-sdl3-v<version> tag releases;
+# the package's own v* tags are apart. A pull request that changes the
+# build builds every target and stops there.
+#
+# Trusted publishing: the job's OIDC token is traded for a token that
+# lasts 30 minutes. Needs the trusted publisher native/sdl3 (this
+# repository, `native.yml`, environment `release`) on
+# packages.nabi-lang.org.
+name: Release / Native sdl3
+
+on:
+  push:
+    tags: ['native-sdl3-v*']
+  pull_request:
+    paths:
+      - .github/workflows/native.yml
+      - tools/native.sh
+  # a tag pushed before this file was in the repository
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release, e.g. native-sdl3-v3.4.22
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  # Built in AlmaLinux 9: the library needs at most glibc 2.34, as the
+  # -gnu targets' programs do. A newer host's glibc leaks its symbol
+  # versions into it.
+  linux:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    container: almalinux:9
+    timeout-minutes: 45
+    steps:
+      # The headers of every backend a release build has (see SDL's
+      # docs/README-linux.md); SDL loads the libraries at run time.
+      - name: Install the build dependencies
+        run: |
+          dnf install -yq dnf-plugins-core epel-release
+          dnf config-manager --set-enabled crb
+          dnf install -yq git cmake ninja-build gcc gcc-c++ make pkgconf-pkg-config \
+            alsa-lib-devel pulseaudio-libs-devel pipewire-devel \
+            libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel libXi-devel \
+            libXScrnSaver-devel libXtst-devel libxkbcommon-devel wayland-devel wayland-protocols-devel \
+            libdecor-devel libdrm-devel mesa-libgbm-devel mesa-libGL-devel mesa-libEGL-devel libglvnd-devel \
+            dbus-devel ibus-devel systemd-devel liburing-devel fribidi-devel libthai-devel
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Build SDL3 from source
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: tools/native.sh "$RUNNER_TEMP/native"
+      # A backend whose headers were missing is left out without an error.
+      - name: Check the backends
+        run: |
+          set -eu
+          h=$(find "$RUNNER_TEMP/native/build-${{ matrix.target }}" -name SDL_build_config.h | head -1)
+          for d in SDL_VIDEO_DRIVER_X11 SDL_VIDEO_DRIVER_WAYLAND SDL_VIDEO_VULKAN SDL_VIDEO_OPENGL_EGL \
+            SDL_AUDIO_DRIVER_ALSA SDL_AUDIO_DRIVER_PULSEAUDIO SDL_AUDIO_DRIVER_PIPEWIRE \
+            SDL_USE_LIBDBUS SDL_USE_LIBUDEV SDL_HAVE_LIBDECOR_H; do
+            grep -q "^#define $d" "$h" || { echo "::error::$d is not set"; exit 1; }
+          done
+      - name: Check the glibc versions
+        run: |
+          set -eu
+          tar xzf native/sdl3-*.tgz -C "$RUNNER_TEMP" lib/libSDL3.so.0
+          v=$(objdump -T "$RUNNER_TEMP/lib/libSDL3.so.0" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -uV | tail -1)
+          echo "needs glibc $v"
+          [ "$(printf '%s\n2.34\n' "$v" | sort -V | tail -1)" = 2.34 ]
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.target }}
+          path: |
+            native/*.tgz
+            native/*.sum
+
+  host:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-26
+          - target: x86_64-pc-windows-msvc
+            os: windows-2025
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      # Windows needs nothing more: tools/native.sh drives MSVC through
+      # CMake's Visual Studio generator.
+      - name: Install the build dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: command -v ninja > /dev/null || brew install ninja
+      - name: Build SDL3 from source
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: tools/native.sh "$RUNNER_TEMP/native"
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.target }}
+          path: |
+            native/*.tgz
+            native/*.sum
+
+  release:
+    name: Release on GitHub
+    needs: [linux, host]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Check the tag
+        run: |
+          want=$(sed -n 's/^version=//p' tools/native.sh)
+          [ "native-sdl3-v$want" = "$TAG" ] || { echo "tag $TAG, but tools/native.sh has version $want" >&2; exit 1; }
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+      - name: Write the Native file
+        run: tools/native.sh --index "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+      # The registry fetches every archive when it takes the Native file,
+      # so the release is published, not a draft.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=${TAG#native-sdl3-v}
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            -t "sdl3 $v (native)" \
+            -n "SDL3 $v built from source (https://github.com/libsdl-org/SDL, release-$v), for the native package \`sdl3\` on packages.nabi-lang.org. SDL3 is under the zlib license; each archive has its LICENSE.txt." \
+            native/*.tgz native/sdl3.nabion
+      - name: Upload the Native file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-file
+          path: native/sdl3.nabion
+
+  publish:
+    name: Publish to packages.nabi-lang.org
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # the OIDC token
+      id-token: write
+    # required reviewers and a tag rule; the trusted publisher names it too
+    environment: release
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Install Nabi from the nabi.nabion pin
+        uses: nabi-lang/.github/actions/install-nabi@v1.0.3
+        with:
+          pin: nabi.nabion
+      - name: Download the Native file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-file
+          path: release
+      # Fetches every archive from the release and checks its hash,
+      # library and license.
+      - name: Publish dry run
+        run: |
+          cat release/sdl3.nabion
+          nabi publish --native release/sdl3.nabion --dry-run
+      - name: Log in to packages.nabi-lang.org with the OIDC token
+        run: |
+          jwt=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=packages.nabi-lang.org" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+          out=$(curl -sS --fail-with-body -H 'Content-Type: application/nabion' \
+            --data-binary "TrustedPublishing { jwt: \"$jwt\" }" \
+            https://packages.nabi-lang.org/api/v1/trusted-publishing/token) || { echo "$out" >&2; exit 1; }
+          tok=$(printf '%s' "$out" | sed -n 's/.*token: "\(pkt_[0-9a-f]*\)".*/\1/p')
+          [ -n "$tok" ]
+          echo "::add-mask::$tok"
+          # stdin, not argv
+          printf '%s\n' "$tok" | nabi login
+      - name: Publish with nabi publish --native
+        run: nabi publish --native release/sdl3.nabion

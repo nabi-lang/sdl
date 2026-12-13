@@ -68,7 +68,10 @@ enums are Nabi enums, except `SDL_Scancode`, an integer since SDL hands
 out scancodes at run time. The Windows file needs the MSVC headers, so
 it is made on Windows.
 `tools/native.sh` builds SDL3 from source for this host and packs the
-native archive in `native/`.
+native archive in `native/`. A `native-sdl3-v<version>` tag makes the
+release workflow (`.github/workflows/native.yml`) build every target's
+archive, attach them to a GitHub release and publish the native package
+`sdl3` to packages.nabi-lang.org.
 
 ## License
 

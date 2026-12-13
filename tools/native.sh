@@ -3,20 +3,37 @@
 # native/sdl3-<version>-<target>.tgz, and native/sdl3.nabion naming every
 # archive found there. Usage: tools/native.sh [work dir]
 #
+# tools/native.sh --index <url> only writes native/sdl3.nabion, from the
+# native/*.sum files of every target, its archives under <url>/: the
+# Native file the registry takes.
+#
 # The archive holds lib/ (the shared library, its install name or soname
 # the file the executable loads) and LICENSE.txt; on Windows lib/ has the
 # import library SDL3.lib the executable links and bin/ the DLL it loads.
 # SDL_CMAKE_ARGS go to cmake: a release build has every backend's headers
 # installed (X11 and its extensions, Wayland, ALSA/PulseAudio/PipeWire,
 # udev, dbus); a test box may turn the missing ones off
-# (-DSDL_X11_XCURSOR=OFF ..).
+# (-DSDL_X11_XCURSOR=OFF ..). NATIVE_TARGET names the target when the
+# host does not tell it (Git Bash on Windows on ARM is an x86_64 program).
 set -eu
 
 cd "$(dirname "$0")/.."
 root=$PWD
 version=3.4.22
-work=${1:-$root/target/native}
-mkdir -p "$work" native
+
+# The Native file lists every target packed so far.
+index() {
+	{
+		printf 'Native {\n    name: "sdl3",\n    version: "%s",\n    deps: {},\n    targets: {\n' "$version"
+		for f in native/*.sum; do
+			read -r t s r <"$f"
+			printf '        "%s": Artifact { url: "%ssdl3-%s-%s.tgz", sha256: "%s", links: { "SDL3": "dylib" }, runtime: ["%s"] },\n' \
+				"$t" "$1" "$version" "$t" "$s" "$r"
+		done
+		printf '    },\n    yanked: false,\n}\n'
+	} >native/sdl3.nabion
+	echo "native/sdl3.nabion sha256 $(sha256 native/sdl3.nabion)"
+}
 
 # Git Bash has sha256sum but no shasum; macOS the other way round.
 sha256() {
@@ -27,22 +44,37 @@ sha256() {
 	fi
 }
 
-case $(uname -s)-$(uname -m) in
-Darwin-arm64) target=aarch64-apple-darwin ;;
-Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
-Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
-MINGW*-x86_64 | MSYS*-x86_64) target=x86_64-pc-windows-msvc ;;
-*) echo "native.sh: unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
-esac
+if [ "${1-}" = --index ]; then
+	index "${2:?usage: tools/native.sh --index <url>}/"
+	exit
+fi
+work=${1:-$root/target/native}
+mkdir -p "$work" native
+
+target=${NATIVE_TARGET-}
+if [ -z "$target" ]; then
+	case $(uname -s)-$(uname -m) in
+	Darwin-arm64) target=aarch64-apple-darwin ;;
+	Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+	Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
+	MINGW*-x86_64 | MSYS*-x86_64) target=x86_64-pc-windows-msvc ;;
+	MINGW*-aarch64 | MSYS*-aarch64) target=aarch64-pc-windows-msvc ;;
+	*) echo "native.sh: unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+	esac
+fi
 
 # Windows: MSVC through CMake's Visual Studio generator, which needs no
-# developer prompt; cmake wants C:/ paths, not Git Bash's /c/.
+# developer prompt; cmake wants C:/ paths, not Git Bash's /c/. macOS:
+# the oldest release Nabi's aarch64-apple-darwin programs run on.
 case $target in
-*-windows-msvc)
-	work=$(cygpath -m "$work")
-	set --
+x86_64-pc-windows-msvc) work=$(cygpath -m "$work"); set -- -A x64 ;;
+aarch64-pc-windows-msvc) work=$(cygpath -m "$work"); set -- -A ARM64 ;;
+*-apple-darwin)
+	export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
+	set -- -G Ninja -DCMAKE_INSTALL_NAME_DIR=@rpath
 	;;
-*) set -- -G Ninja -DCMAKE_INSTALL_NAME_DIR=@rpath ;;
+*-linux-*) set -- -G Ninja ;;
+*) echo "native.sh: unsupported target $target" >&2; exit 1 ;;
 esac
 
 src=$work/SDL-$version
@@ -83,14 +115,4 @@ tgz=sdl3-$version-$target.tgz
 sum=$(sha256 "native/$tgz")
 printf '%s %s %s\n' "$target" "$sum" "$runtime" >"native/$target.sum"
 
-# The Native file lists every target packed so far.
-{
-	printf 'Native {\n    name: "sdl3",\n    version: "%s",\n    deps: {},\n    targets: {\n' "$version"
-	for f in native/*.sum; do
-		read -r t s r <"$f"
-		printf '        "%s": Artifact { url: "sdl3-%s-%s.tgz", sha256: "%s", links: { "SDL3": "dylib" }, runtime: ["%s"] },\n' \
-			"$t" "$version" "$t" "$s" "$r"
-	done
-	printf '    },\n    yanked: false,\n}\n'
-} >native/sdl3.nabion
-echo "native/sdl3.nabion sha256 $(sha256 native/sdl3.nabion)"
+index ""
