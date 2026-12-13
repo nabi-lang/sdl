@@ -11,7 +11,7 @@ Package {
     links: "SDL3",
     deps: {},
     native: {
-        "sdl3": Dep::native(url: "native/sdl3.nabion", sha256: "014fba195c1b42dc148441d5def7e9b04302f6abfacf532c5f203b1890292cf6"),
+        "sdl3": Dep::native("^3.4"),
     },
     c: { sources: ["c/shim.c"], include: ["include"] },
 }
