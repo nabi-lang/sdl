@@ -1,7 +1,7 @@
 Package {
     name: "sdl",
     version: "0.1.0",
-    nabi_version: "0.2.0",
+    nabi_version: "0.2.2",
     toolchain: "0.2",
     description: "SDL3 for Nabi: windows, events, keyboard, mouse and gamepad input, timing, and the raw SDL3 API",
     license: "MIT OR Apache-2.0",
