@@ -1,0 +1,139 @@
+# Format, then SDL3 built from source and the package checked, tested and
+# built on Linux and macOS.
+name: CI / Test the package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO
+    uses: nabi-lang/.github/.github/workflows/reusable-dco.yml@v1.0.3
+
+  fmt:
+    name: Check format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nabi from the nabi.nabion pin
+        uses: nabi-lang/.github/actions/install-nabi@v1.0.3
+        with:
+          pin: nabi.nabion
+      - name: Check format with nabi fmt
+        run: nabi fmt --check
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nabi from the nabi.nabion pin
+        uses: nabi-lang/.github/actions/install-nabi@v1.0.3
+        with:
+          pin: nabi.nabion
+      # tools/native.sh pins the SDL release; bump the suffix when the
+      # build environment below changes.
+      - name: Compute the native archive cache key
+        id: key
+        run: echo "sdl3=sdl3-$RUNNER_OS-$RUNNER_ARCH-$(shasum -a 256 tools/native.sh | cut -c1-16)-1" >> "$GITHUB_OUTPUT"
+      - name: Restore the SDL3 archive
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.sdl3 }}
+          path: |
+            native/*.tgz
+            native/*.sum
+            native/sdl3.nabion
+      # The headers of every backend a release build has (see SDL's
+      # docs/README-linux.md); SDL loads the libraries at run time.
+      - name: Install the SDL3 build dependencies (Linux)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends cmake ninja-build pkg-config \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
+            libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
+            libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
+            libdbus-1-dev libibus-1.0-dev libudev-dev liburing-dev libfribidi-dev libthai-dev
+      - name: Install the SDL3 build dependencies (macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        run: command -v ninja > /dev/null || brew install ninja
+      - name: Build SDL3 from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/native.sh "$RUNNER_TEMP/native"
+      - name: Save the SDL3 archive
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.sdl3 }}
+          path: |
+            native/*.tgz
+            native/*.sum
+            native/sdl3.nabion
+      # The archive is not byte for byte the released one, so the
+      # manifest takes the hash of the native file just built.
+      - name: Point nabi.nabion at the archive built here
+        run: |
+          set -eu
+          sum=$(shasum -a 256 native/sdl3.nabion | cut -d' ' -f1)
+          sed -E "s|(url: \"native/sdl3\.nabion\", sha256: \")[0-9a-f]{64}|\1$sum|" nabi.nabion > nabi.nabion.tmp
+          mv nabi.nabion.tmp nabi.nabion
+          grep -q "$sum" nabi.nabion
+          cat native/sdl3.nabion
+      - name: Run nabi check
+        run: nabi check
+      # The test uses SDL's dummy video driver: no display needed.
+      - name: Run nabi test
+        run: nabi test
+      - name: Run nabi build
+        run: nabi build
+      - name: Build examples/input
+        working-directory: examples/input
+        run: nabi build
+
+  # The one required check: passes when every job passed or was skipped.
+  ci-gate:
+    name: CI gate
+    needs: [dco, fmt, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case $r in
+              success | skipped) ;;
+              *)
+                echo "::error::a gate job did not pass: $r"
+                exit 1
+                ;;
+            esac
+          done
