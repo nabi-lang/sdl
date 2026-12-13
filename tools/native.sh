@@ -73,7 +73,8 @@ aarch64-pc-windows-msvc) work=$(cygpath -m "$work"); set -- -A ARM64 ;;
 	export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
 	set -- -G Ninja -DCMAKE_INSTALL_NAME_DIR=@rpath
 	;;
-*-linux-*) set -- -G Ninja ;;
+# Red Hat's GNUInstallDirs would install to lib64.
+*-linux-*) set -- -G Ninja -DCMAKE_INSTALL_LIBDIR=lib ;;
 *) echo "native.sh: unsupported target $target" >&2; exit 1 ;;
 esac
 
