@@ -31,5 +31,4 @@ for t in $targets; do
 		--const-type 'SDL_BUTTON_LEFT=u8' --const-type 'SDL_BUTTON_MIDDLE=u8' \
 		--const-type 'SDL_BUTTON_RIGHT=u8' --const-type 'SDL_BUTTON_X?=u8' \
 		-- "$@"
-	sed -i.bak "1s,^// ,//! ," "$out" && rm "$out.bak"
 done
