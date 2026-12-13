@@ -24,8 +24,8 @@ fn main() throws {
                         pads.push(pad);
                     },
                     g: sdl::GamepadRemoved => println(f"gamepad {g.id} removed"),
-                    b: sdl::GamepadButton => println(f"gamepad {b.id} button {b.button} {if b.down { "down" } else { "up" }}"),
-                    a: sdl::GamepadAxis => if a.value > 8000 || a.value < -8000 { println(f"gamepad {a.id} axis {a.axis} {a.value}"); },
+                    b: sdl::GamepadButton => println(f"gamepad {b.id} button {b.button:?} {if b.down { "down" } else { "up" }}"),
+                    a: sdl::GamepadAxis => if a.value > 8000 || a.value < -8000 { println(f"gamepad {a.id} axis {a.axis:?} {a.value}"); },
                     _ => {},
                 }
             }

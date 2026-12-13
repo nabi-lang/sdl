@@ -1,6 +1,7 @@
 //! Gamepads: the connected ones, and an opened one's state.
 
 use pkg::context::{SdlError, error, text};
+use pkg::event::{PadAxis, PadButton};
 use pkg::sys;
 use bare::ptr::{CPtr, ConstPtr, addr_of};
 
@@ -43,11 +44,11 @@ impl Gamepad {
 
     pub fn name(self) -> str { text(unsafe { sys::SDL_GetGamepadName(self.raw) }) }
 
-    /// Axis `AXIS_*` now: sticks -32768..32767, triggers 0..32767.
-    pub fn axis(self, axis: u8) -> i16 { unsafe { sys::SDL_GetGamepadAxis(self.raw, axis as c_int) } }
+    /// Axis `axis` now: sticks -32768..32767, triggers 0..32767.
+    pub fn axis(self, axis: PadAxis) -> i16 { unsafe { sys::SDL_GetGamepadAxis(self.raw, axis) } }
 
-    /// Whether button `BUTTON_*` is held now.
-    pub fn button(self, button: u8) -> bool { unsafe { sys::SDL_GetGamepadButton(self.raw, button as c_int) } }
+    /// Whether button `button` is held now.
+    pub fn button(self, button: PadButton) -> bool { unsafe { sys::SDL_GetGamepadButton(self.raw, button) } }
 
     /// Rumble the low and high frequency motors (0..65535) for `ms`;
     /// `false` when the gamepad has none.

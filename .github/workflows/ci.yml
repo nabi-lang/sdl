@@ -1,5 +1,5 @@
 # Format, then SDL3 built from source and the package checked, tested and
-# built on Linux and macOS.
+# built on Linux (x86_64, aarch64), macOS and Windows.
 name: CI / Test the package
 
 on:
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -53,11 +53,29 @@ jobs:
         uses: nabi-lang/.github/actions/install-nabi@v1.0.3
         with:
           pin: nabi.nabion
+      # Only Windows has the MSVC headers its bindings are made from.
+      - name: Check the Windows bindings are current
+        if: runner.os == 'Windows'
+        run: |
+          tools/bindgen.sh x86_64-pc-windows-msvc
+          git status --short src/sys c
+          test -z "$(git status --porcelain src/sys c)"
+      - name: Upload the regenerated Windows bindings
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sys-x86_64-pc-windows-msvc
+          path: |
+            src/sys/x86_64_pc_windows_msvc.nabi
+            c/shim.c
       # tools/native.sh pins the SDL release; bump the suffix when the
       # build environment below changes.
       - name: Compute the native archive cache key
         id: key
-        run: echo "sdl3=sdl3-$RUNNER_OS-$RUNNER_ARCH-$(shasum -a 256 tools/native.sh | cut -c1-16)-1" >> "$GITHUB_OUTPUT"
+        run: |
+          set -eu
+          sum=$(sha256sum tools/native.sh 2> /dev/null || shasum -a 256 tools/native.sh)
+          echo "sdl3=sdl3-$RUNNER_OS-$RUNNER_ARCH-$(echo "$sum" | cut -c1-16)-1" >> "$GITHUB_OUTPUT"
       - name: Restore the SDL3 archive
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -79,6 +97,8 @@ jobs:
             libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
             libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
             libdbus-1-dev libibus-1.0-dev libudev-dev liburing-dev libfribidi-dev libthai-dev
+      # Windows needs nothing more: tools/native.sh drives MSVC through
+      # CMake's Visual Studio generator.
       - name: Install the SDL3 build dependencies (macOS)
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
         run: command -v ninja > /dev/null || brew install ninja
@@ -99,7 +119,8 @@ jobs:
       - name: Point nabi.nabion at the archive built here
         run: |
           set -eu
-          sum=$(shasum -a 256 native/sdl3.nabion | cut -d' ' -f1)
+          sum=$(sha256sum native/sdl3.nabion 2> /dev/null || shasum -a 256 native/sdl3.nabion)
+          sum=${sum%% *}
           sed -E "s|(url: \"native/sdl3\.nabion\", sha256: \")[0-9a-f]{64}|\1$sum|" nabi.nabion > nabi.nabion.tmp
           mv nabi.nabion.tmp nabi.nabion
           grep -q "$sum" nabi.nabion

@@ -18,14 +18,25 @@ fn push_key(key: u32, down: bool) {
     expect(unsafe { sys::SDL_PushEvent(CPtr::from_ptr(addr_of(ev))) }, "SDL_PushEvent");
 }
 
-fn push_axis(id: u32, axis: u8, value: i16) {
+fn push_axis(id: u32, axis: pkg::PadAxis, value: i16) {
     let ev = unsafe { MaybeUninit::<sys::SDL_Event>::zeroed().assume_init() };
     let a = unsafe { ev.gaxis };
     a.type_ = sys::SDL_EVENT_GAMEPAD_AXIS_MOTION;
     a.which = id;
-    a.axis = axis;
+    a.axis = axis as u8;
     a.value = value;
     unsafe { ev.gaxis = a };
+    expect(unsafe { sys::SDL_PushEvent(CPtr::from_ptr(addr_of(ev))) }, "SDL_PushEvent");
+}
+
+fn push_button(id: u32, button: pkg::PadButton) {
+    let ev = unsafe { MaybeUninit::<sys::SDL_Event>::zeroed().assume_init() };
+    let b = unsafe { ev.gbutton };
+    b.type_ = sys::SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    b.which = id;
+    b.button = button as u8;
+    b.down = true;
+    unsafe { ev.gbutton = b };
     expect(unsafe { sys::SDL_PushEvent(CPtr::from_ptr(addr_of(ev))) }, "SDL_PushEvent");
 }
 
@@ -53,8 +64,9 @@ fn window_events_and_time() {
         push_key(pkg::KEY_ESCAPE, true);
         push_key(pkg::KEY_SPACE, false);
         push_axis(7, pkg::AXIS_LEFTX, -32768);
+        push_button(7, pkg::BUTTON_START);
         let got = pkg::poll_events();
-        expect(got.len() == 3, f"3 events, got {got.len()}");
+        expect(got.len() == 4, f"4 events, got {got.len()}");
         match got[0] {
             k: pkg::Key => expect(k.down && k.key == pkg::KEY_ESCAPE, "escape down"),
             e => panic(f"want a key, got {e:?}"),
@@ -66,6 +78,10 @@ fn window_events_and_time() {
         match got[2] {
             a: pkg::GamepadAxis => expect(a.id == 7 && a.axis == pkg::AXIS_LEFTX && a.value == -32768, "axis"),
             e => panic(f"want an axis, got {e:?}"),
+        }
+        match got[3] {
+            b: pkg::GamepadButton => expect(b.id == 7 && b.button == pkg::BUTTON_START && b.down, "button"),
+            e => panic(f"want a button, got {e:?}"),
         }
         expect(pkg::poll_event() is none, "empty queue");
         expect(pkg::key_name(pkg::KEY_ESCAPE) == "Escape", f"key name {pkg::key_name(pkg::KEY_ESCAPE)}");

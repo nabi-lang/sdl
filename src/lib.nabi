@@ -32,6 +32,9 @@ pub mod sys;
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 #[path("sys/aarch64_unknown_linux_gnu.nabi")]
 pub mod sys;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[path("sys/x86_64_pc_windows_msvc.nabi")]
+pub mod sys;
 
 mod context;
 mod event;
@@ -42,7 +45,7 @@ mod window;
 pub use context::{INIT_AUDIO, INIT_EVENTS, INIT_GAMEPAD, INIT_JOYSTICK, INIT_VIDEO, Sdl, SdlError, error, init, platform, set_hint};
 pub use event::{AXIS_LEFTX, AXIS_LEFTY, AXIS_LEFT_TRIGGER, AXIS_RIGHTX, AXIS_RIGHTY, AXIS_RIGHT_TRIGGER};
 pub use event::{BUTTON_EAST, BUTTON_NORTH, BUTTON_SOUTH, BUTTON_START, BUTTON_WEST, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
-pub use event::{Event, GamepadAdded, GamepadAxis, GamepadButton, GamepadRemoved, Key, MouseButton, MouseMotion, MouseWheel, Other, Quit, WindowResized, poll_event, poll_events};
+pub use event::{Event, GamepadAdded, GamepadAxis, GamepadButton, GamepadRemoved, Key, MouseButton, MouseMotion, MouseWheel, Other, PadAxis, PadButton, Quit, WindowResized, poll_event, poll_events};
 pub use event::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_SPACE, KEY_UP, key_name};
 pub use gamepad::{Gamepad, gamepads};
 pub use time::{delay_ns, performance_counter, performance_frequency, ticks_ns};

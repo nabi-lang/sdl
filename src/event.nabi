@@ -2,7 +2,7 @@
 
 use pkg::context::text;
 use pkg::sys;
-use bare::mem::MaybeUninit;
+use bare::mem::{MaybeUninit, transmute_unchecked};
 use bare::ptr::{CPtr, addr_of};
 
 pub const KEY_ESCAPE: u32 = sys::SDLK_ESCAPE;
@@ -17,19 +17,22 @@ pub const MOUSE_LEFT: u8 = sys::SDL_BUTTON_LEFT;
 pub const MOUSE_MIDDLE: u8 = sys::SDL_BUTTON_MIDDLE;
 pub const MOUSE_RIGHT: u8 = sys::SDL_BUTTON_RIGHT;
 
-// SDL_GamepadButton and SDL_GamepadAxis are `int`; their events carry a
-// byte.
-pub const BUTTON_SOUTH: u8 = sys::SDL_GAMEPAD_BUTTON_SOUTH as u8;
-pub const BUTTON_EAST: u8 = sys::SDL_GAMEPAD_BUTTON_EAST as u8;
-pub const BUTTON_WEST: u8 = sys::SDL_GAMEPAD_BUTTON_WEST as u8;
-pub const BUTTON_NORTH: u8 = sys::SDL_GAMEPAD_BUTTON_NORTH as u8;
-pub const BUTTON_START: u8 = sys::SDL_GAMEPAD_BUTTON_START as u8;
-pub const AXIS_LEFTX: u8 = sys::SDL_GAMEPAD_AXIS_LEFTX as u8;
-pub const AXIS_LEFTY: u8 = sys::SDL_GAMEPAD_AXIS_LEFTY as u8;
-pub const AXIS_RIGHTX: u8 = sys::SDL_GAMEPAD_AXIS_RIGHTX as u8;
-pub const AXIS_RIGHTY: u8 = sys::SDL_GAMEPAD_AXIS_RIGHTY as u8;
-pub const AXIS_LEFT_TRIGGER: u8 = sys::SDL_GAMEPAD_AXIS_LEFT_TRIGGER as u8;
-pub const AXIS_RIGHT_TRIGGER: u8 = sys::SDL_GAMEPAD_AXIS_RIGHT_TRIGGER as u8;
+/// A gamepad button: `BUTTON_*`, or any `sys::SDL_GAMEPAD_BUTTON_*`.
+pub type PadButton = sys::SDL_GamepadButton;
+/// A gamepad axis: `AXIS_*`, or any `sys::SDL_GAMEPAD_AXIS_*`.
+pub type PadAxis = sys::SDL_GamepadAxis;
+
+pub const BUTTON_SOUTH: PadButton = sys::SDL_GAMEPAD_BUTTON_SOUTH;
+pub const BUTTON_EAST: PadButton = sys::SDL_GAMEPAD_BUTTON_EAST;
+pub const BUTTON_WEST: PadButton = sys::SDL_GAMEPAD_BUTTON_WEST;
+pub const BUTTON_NORTH: PadButton = sys::SDL_GAMEPAD_BUTTON_NORTH;
+pub const BUTTON_START: PadButton = sys::SDL_GAMEPAD_BUTTON_START;
+pub const AXIS_LEFTX: PadAxis = sys::SDL_GAMEPAD_AXIS_LEFTX;
+pub const AXIS_LEFTY: PadAxis = sys::SDL_GAMEPAD_AXIS_LEFTY;
+pub const AXIS_RIGHTX: PadAxis = sys::SDL_GAMEPAD_AXIS_RIGHTX;
+pub const AXIS_RIGHTY: PadAxis = sys::SDL_GAMEPAD_AXIS_RIGHTY;
+pub const AXIS_LEFT_TRIGGER: PadAxis = sys::SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+pub const AXIS_RIGHT_TRIGGER: PadAxis = sys::SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
 
 /// The app was asked to quit (the last window closed, Cmd-Q, SIGINT).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,20 +97,20 @@ pub struct GamepadAdded { pub id: u32; }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GamepadRemoved { pub id: u32; }
 
-/// An opened gamepad's button (`BUTTON_*`) went down or up.
+/// An opened gamepad's button went down or up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GamepadButton {
     pub id: u32;
-    pub button: u8;
+    pub button: PadButton;
     pub down: bool;
 }
 
-/// An opened gamepad's axis (`AXIS_*`) moved: sticks -32768..32767,
-/// triggers 0..32767.
+/// An opened gamepad's axis moved: sticks -32768..32767, triggers
+/// 0..32767.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GamepadAxis {
     pub id: u32;
-    pub axis: u8;
+    pub axis: PadAxis;
     pub value: i16;
 }
 
@@ -141,40 +144,59 @@ pub fn poll_events() -> List<Event> {
 /// The name of keycode `key` ("Escape", "A"); "" for none.
 pub fn key_name(key: u32) -> str { text(unsafe { sys::SDL_GetKeyName(key) }) }
 
+// SDL_Scancode is `c_int` under MSVC, `c_uint` elsewhere.
+#[allow(redundant_cast)]
 fn decode(ev: sys::SDL_Event) -> Event {
     let kind = unsafe { ev.type_ };
     match kind {
-        k if k == sys::SDL_EVENT_QUIT => Quit {},
-        k if k == sys::SDL_EVENT_KEY_DOWN || k == sys::SDL_EVENT_KEY_UP => {
+        k if k == sys::SDL_EVENT_QUIT as u32 => Quit {},
+        k if k == sys::SDL_EVENT_KEY_DOWN as u32 || k == sys::SDL_EVENT_KEY_UP as u32 => {
             let k = unsafe { ev.key };
-            Key { window: k.windowID, key: k.key, scancode: k.scancode, mods: k.mod_, down: k.down, repeat: k.repeat }
+            Key { window: k.windowID, key: k.key, scancode: k.scancode as u32, mods: k.mod_, down: k.down, repeat: k.repeat }
         },
-        k if k == sys::SDL_EVENT_MOUSE_MOTION => {
+        k if k == sys::SDL_EVENT_MOUSE_MOTION as u32 => {
             let m = unsafe { ev.motion };
             MouseMotion { window: m.windowID, x: m.x, y: m.y, dx: m.xrel, dy: m.yrel, buttons: m.state }
         },
-        k if k == sys::SDL_EVENT_MOUSE_BUTTON_DOWN || k == sys::SDL_EVENT_MOUSE_BUTTON_UP => {
+        k if k == sys::SDL_EVENT_MOUSE_BUTTON_DOWN as u32 || k == sys::SDL_EVENT_MOUSE_BUTTON_UP as u32 => {
             let b = unsafe { ev.button };
             MouseButton { window: b.windowID, button: b.button, down: b.down, clicks: b.clicks, x: b.x, y: b.y }
         },
-        k if k == sys::SDL_EVENT_MOUSE_WHEEL => {
+        k if k == sys::SDL_EVENT_MOUSE_WHEEL as u32 => {
             let w = unsafe { ev.wheel };
             MouseWheel { window: w.windowID, x: w.x, y: w.y }
         },
-        k if k == sys::SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => {
+        k if k == sys::SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED as u32 => {
             let w = unsafe { ev.window };
             WindowResized { window: w.windowID, width: w.data1, height: w.data2 }
         },
-        k if k == sys::SDL_EVENT_GAMEPAD_ADDED => GamepadAdded { id: unsafe { ev.gdevice.which } },
-        k if k == sys::SDL_EVENT_GAMEPAD_REMOVED => GamepadRemoved { id: unsafe { ev.gdevice.which } },
-        k if k == sys::SDL_EVENT_GAMEPAD_BUTTON_DOWN || k == sys::SDL_EVENT_GAMEPAD_BUTTON_UP => {
+        k if k == sys::SDL_EVENT_GAMEPAD_ADDED as u32 => GamepadAdded { id: unsafe { ev.gdevice.which } },
+        k if k == sys::SDL_EVENT_GAMEPAD_REMOVED as u32 => GamepadRemoved { id: unsafe { ev.gdevice.which } },
+        k if k == sys::SDL_EVENT_GAMEPAD_BUTTON_DOWN as u32 || k == sys::SDL_EVENT_GAMEPAD_BUTTON_UP as u32 => {
             let b = unsafe { ev.gbutton };
-            GamepadButton { id: b.which, button: b.button, down: b.down }
+            GamepadButton { id: b.which, button: pad_button(b.button), down: b.down }
         },
-        k if k == sys::SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+        k if k == sys::SDL_EVENT_GAMEPAD_AXIS_MOTION as u32 => {
             let a = unsafe { ev.gaxis };
-            GamepadAxis { id: a.which, axis: a.axis, value: a.value }
+            GamepadAxis { id: a.which, axis: pad_axis(a.axis), value: a.value }
         },
         _ => Other { kind },
     }
+}
+
+// The events carry buttons and axes as a byte. Both enums run from
+// INVALID (-1) through COUNT with no gaps, so a byte below COUNT is a
+// variant.
+fn pad_button(b: u8) -> PadButton {
+    if b as i32 >= sys::SDL_GAMEPAD_BUTTON_COUNT as i32 {
+        return sys::SDL_GAMEPAD_BUTTON_INVALID;
+    }
+    unsafe { transmute_unchecked::<i32, PadButton>(b as i32) }
+}
+
+fn pad_axis(a: u8) -> PadAxis {
+    if a as i32 >= sys::SDL_GAMEPAD_AXIS_COUNT as i32 {
+        return sys::SDL_GAMEPAD_AXIS_INVALID;
+    }
+    unsafe { transmute_unchecked::<i32, PadAxis>(a as i32) }
 }
