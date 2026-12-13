@@ -72,7 +72,10 @@ jobs:
       # build environment below changes.
       - name: Compute the native archive cache key
         id: key
-        run: echo "sdl3=sdl3-$RUNNER_OS-$RUNNER_ARCH-$(shasum -a 256 tools/native.sh | cut -c1-16)-1" >> "$GITHUB_OUTPUT"
+        run: |
+          set -eu
+          sum=$(sha256sum tools/native.sh 2> /dev/null || shasum -a 256 tools/native.sh)
+          echo "sdl3=sdl3-$RUNNER_OS-$RUNNER_ARCH-$(echo "$sum" | cut -c1-16)-1" >> "$GITHUB_OUTPUT"
       - name: Restore the SDL3 archive
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -116,7 +119,8 @@ jobs:
       - name: Point nabi.nabion at the archive built here
         run: |
           set -eu
-          sum=$(shasum -a 256 native/sdl3.nabion | cut -d' ' -f1)
+          sum=$(sha256sum native/sdl3.nabion 2> /dev/null || shasum -a 256 native/sdl3.nabion)
+          sum=${sum%% *}
           sed -E "s|(url: \"native/sdl3\.nabion\", sha256: \")[0-9a-f]{64}|\1$sum|" nabi.nabion > nabi.nabion.tmp
           mv nabi.nabion.tmp nabi.nabion
           grep -q "$sum" nabi.nabion

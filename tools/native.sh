@@ -18,6 +18,15 @@ version=3.4.22
 work=${1:-$root/target/native}
 mkdir -p "$work" native
 
+# Git Bash has sha256sum but no shasum; macOS the other way round.
+sha256() {
+	if command -v sha256sum >/dev/null; then
+		sha256sum "$1" | cut -d' ' -f1
+	else
+		shasum -a 256 "$1" | cut -d' ' -f1
+	fi
+}
+
 case $(uname -s)-$(uname -m) in
 Darwin-arm64) target=aarch64-apple-darwin ;;
 Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
@@ -71,7 +80,7 @@ case $target in
 esac
 tgz=sdl3-$version-$target.tgz
 (cd "$stage" && tar czf "$root/native/$tgz" LICENSE.txt lib $(ls -d bin 2>/dev/null))
-sum=$(shasum -a 256 "native/$tgz" | cut -d' ' -f1)
+sum=$(sha256 "native/$tgz")
 printf '%s %s %s\n' "$target" "$sum" "$runtime" >"native/$target.sum"
 
 # The Native file lists every target packed so far.
@@ -84,4 +93,4 @@ printf '%s %s %s\n' "$target" "$sum" "$runtime" >"native/$target.sum"
 	done
 	printf '    },\n    yanked: false,\n}\n'
 } >native/sdl3.nabion
-echo "native/sdl3.nabion sha256 $(shasum -a 256 native/sdl3.nabion | cut -d' ' -f1)"
+echo "native/sdl3.nabion sha256 $(sha256 native/sdl3.nabion)"
