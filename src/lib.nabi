@@ -32,6 +32,9 @@ pub mod sys;
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 #[path("sys/aarch64_unknown_linux_gnu.nabi")]
 pub mod sys;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[path("sys/x86_64_pc_windows_msvc.nabi")]
+pub mod sys;
 
 mod context;
 mod event;

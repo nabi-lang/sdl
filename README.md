@@ -14,7 +14,7 @@ nabi add sdl
 Needs Nabi 0.2.2 or later. The SDL3 shared library comes with the
 package (a native archive per target) and is copied next to your
 executable. Targets: aarch64-apple-darwin, x86_64-unknown-linux-gnu,
-aarch64-unknown-linux-gnu.
+aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc.
 
 ## Usage
 
@@ -65,7 +65,8 @@ SDL's video and event functions belong to the main thread, so `Sdl`,
 `tools/bindgen.sh` writes `src/sys/<target>.nabi` and `c/shim.c` (C
 wrappers of SDL's `static inline` functions) from `include/SDL3`. C
 enums are Nabi enums, except `SDL_Scancode`, an integer since SDL hands
-out scancodes at run time.
+out scancodes at run time. The Windows file needs the MSVC headers, so
+it is made on Windows.
 `tools/native.sh` builds SDL3 from source for this host and packs the
 native archive in `native/`.
 
