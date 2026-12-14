@@ -68,7 +68,7 @@ jobs:
           name: sys-x86_64-pc-windows-msvc
           path: |
             src/sys/x86_64_pc_windows_msvc.nabi
-            c/shim.c
+            c/shim/x86_64-pc-windows-msvc.c
       - name: Run nabi check
         run: nabi check
       # The test uses SDL's dummy video driver: no display needed.

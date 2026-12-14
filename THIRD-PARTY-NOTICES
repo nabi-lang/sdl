@@ -1,7 +1,7 @@
 Third-party software in the sdl package
 
 include/SDL3/*.h are the SDL 3.4.22 headers, and src/sys/*.nabi and
-c/shim.c are generated from them by `nabi bindgen`. The native archive
+c/shim/*.c are generated from them by `nabi bindgen`. The native archive
 (native/) holds libSDL3 3.4.22, built from the release-3.4.22 source.
 SDL is used under the zlib license:
 

@@ -62,8 +62,8 @@ SDL's video and event functions belong to the main thread, so `Sdl`,
 
 ## Regenerating the bindings
 
-`tools/bindgen.sh` writes `src/sys/<target>.nabi` and `c/shim.c` (C
-wrappers of SDL's `static inline` functions) from `include/SDL3`. C
+`tools/bindgen.sh` writes `src/sys/<target>.nabi` and `c/shim/<target>.c`
+(C wrappers of SDL's `static inline` functions) from `include/SDL3`. C
 enums are Nabi enums, except `SDL_Scancode`, an integer since SDL hands
 out scancodes at run time. The Windows file needs the MSVC headers, so
 it is made on Windows.
