@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerate src/sys/<target>.nabi and c/shim.c from the SDL3 headers in
+# Regenerate src/sys/<target>.nabi and c/shim/<target>.c from the SDL3 headers in
 # include/. Usage: tools/bindgen.sh [target..]
 #
 #   NABI     the nabi to run (default: nabi)
@@ -31,7 +31,7 @@ for t in $targets; do
 	# SDL_Scancode stays an integer. _m_prefetch is SDL's stand-in for
 	# an intrinsic clang on Windows lacks, not SDL API.
 	"$NABI" bindgen include/SDL3/SDL.h --target "$t" -o "$out" \
-		--c-shim c/shim.c \
+		--c-shim "c/shim/$t.c" \
 		--block-header 'SDL3/SDL_oldnames.h' \
 		--int-enum SDL_Scancode \
 		--block _m_prefetch \

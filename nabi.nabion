@@ -1,7 +1,7 @@
 Package {
     name: "sdl",
     version: "0.1.0",
-    nabi_version: "0.2.2",
+    nabi_version: "0.2.3",
     toolchain: "0.2",
     description: "SDL3 for Nabi: windows, events, keyboard, mouse and gamepad input, timing, and the raw SDL3 API",
     license: "MIT OR Apache-2.0",
@@ -13,5 +13,11 @@ Package {
     native: {
         "sdl3": Dep::native("^3.4"),
     },
-    c: { sources: ["c/shim.c"], include: ["include"] },
+    c: [
+        { include: ["include"] },
+        { sources: ["c/shim/aarch64-apple-darwin.c"], target: "aarch64-apple-darwin" },
+        { sources: ["c/shim/x86_64-unknown-linux-gnu.c"], target: "x86_64-unknown-linux-gnu" },
+        { sources: ["c/shim/aarch64-unknown-linux-gnu.c"], target: "aarch64-unknown-linux-gnu" },
+        { sources: ["c/shim/x86_64-pc-windows-msvc.c"], target: "x86_64-pc-windows-msvc" },
+    ],
 }
