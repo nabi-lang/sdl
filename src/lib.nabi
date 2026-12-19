@@ -20,6 +20,9 @@
 //!
 //! SDL's video and event calls belong to the main thread: call them from
 //! `main`, never from a spawned task. Windows and gamepads are `!Send`.
+//!
+//! SDL is native only: on wasm the package builds empty, so code that
+//! uses it goes under `#[cfg(not(target_family = "wasm"))]`.
 
 // The raw SDL3 API, as tools/bindgen.sh writes it from include/SDL3/SDL.h:
 // one file per target.
@@ -36,17 +39,31 @@ pub mod sys;
 #[path("sys/x86_64_pc_windows_msvc.nabi")]
 pub mod sys;
 
+// Native only: wasm has no SDL3 build.
+#[cfg(not(target_family = "wasm"))]
 mod context;
+#[cfg(not(target_family = "wasm"))]
 mod event;
+#[cfg(not(target_family = "wasm"))]
 mod gamepad;
+#[cfg(not(target_family = "wasm"))]
 mod time;
+#[cfg(not(target_family = "wasm"))]
 mod window;
 
+#[cfg(not(target_family = "wasm"))]
 pub use context::{INIT_AUDIO, INIT_EVENTS, INIT_GAMEPAD, INIT_JOYSTICK, INIT_VIDEO, Sdl, SdlError, error, init, platform, set_hint};
+#[cfg(not(target_family = "wasm"))]
 pub use event::{AXIS_LEFTX, AXIS_LEFTY, AXIS_LEFT_TRIGGER, AXIS_RIGHTX, AXIS_RIGHTY, AXIS_RIGHT_TRIGGER};
+#[cfg(not(target_family = "wasm"))]
 pub use event::{BUTTON_EAST, BUTTON_NORTH, BUTTON_SOUTH, BUTTON_START, BUTTON_WEST, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
+#[cfg(not(target_family = "wasm"))]
 pub use event::{Event, GamepadAdded, GamepadAxis, GamepadButton, GamepadRemoved, Key, MouseButton, MouseMotion, MouseWheel, Other, PadAxis, PadButton, Quit, WindowResized, poll_event, poll_events};
+#[cfg(not(target_family = "wasm"))]
 pub use event::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_SPACE, KEY_UP, key_name};
+#[cfg(not(target_family = "wasm"))]
 pub use gamepad::{Gamepad, gamepads};
+#[cfg(not(target_family = "wasm"))]
 pub use time::{delay_ns, performance_counter, performance_frequency, ticks_ns};
+#[cfg(not(target_family = "wasm"))]
 pub use window::{NativeHandle, WINDOW_FULLSCREEN, WINDOW_HIDDEN, WINDOW_HIGH_PIXEL_DENSITY, WINDOW_RESIZABLE, Window};

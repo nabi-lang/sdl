@@ -11,7 +11,7 @@ Package {
     links: "SDL3",
     deps: {},
     native: {
-        "sdl3": Dep::native("^3.4"),
+        "sdl3": Dep::native("^3.4", target: "cfg(not(target_family = \"wasm\"))"),
     },
     c: [
         { include: ["include"] },
