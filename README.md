@@ -14,7 +14,9 @@ nabi add sdl
 Needs Nabi 0.2.2 or later. The SDL3 shared library comes with the
 package (a native archive per target) and is copied next to your
 executable. Targets: aarch64-apple-darwin, x86_64-unknown-linux-gnu,
-aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc.
+aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc. On wasm the package
+builds empty: put code that uses it under
+`#[cfg(not(target_family = "wasm"))]`.
 
 ## Usage
 

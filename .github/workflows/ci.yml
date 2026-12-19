@@ -76,6 +76,10 @@ jobs:
         run: nabi test
       - name: Run nabi build
         run: nabi build
+      # No SDL3 on wasm: the package builds empty there.
+      - name: Run nabi build for wasm32-unknown-unknown
+        if: matrix.os == 'ubuntu-24.04'
+        run: nabi build --target wasm32-unknown-unknown
       - name: Build examples/input
         working-directory: examples/input
         run: nabi build
