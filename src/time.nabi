@@ -13,3 +13,34 @@ pub fn performance_frequency() -> u64 { unsafe { sys::SDL_GetPerformanceFrequenc
 
 /// Sleep for at least `ns` nanoseconds.
 pub fn delay_ns(ns: u64) { unsafe { sys::SDL_DelayNS(ns) } }
+
+/// Paces a loop at a steady rate, whatever each turn takes: `wait` at
+/// the end of every frame.
+pub struct FrameClock {
+    start: u64;
+    frame: u64;
+    ns: f64;
+}
+
+impl FrameClock {
+    /// `fps` frames a second, from now.
+    pub fn new(fps: f64) -> FrameClock { FrameClock { start: ticks_ns(), frame: 0, ns: 1e9 / fps } }
+
+    /// Sleep until the next frame is due; `false` when it was already
+    /// late. A loop more than 100 ms behind starts over from now instead
+    /// of running fast to catch up.
+    pub fn wait(ref self) -> bool {
+        self.frame += 1;
+        let due = self.start + (self.frame as f64 * self.ns) as u64;
+        let now = ticks_ns();
+        if now < due {
+            delay_ns(due - now);
+            return true;
+        }
+        if now - due > 100000000 {
+            self.start = now;
+            self.frame = 0;
+        }
+        false
+    }
+}

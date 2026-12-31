@@ -40,11 +40,141 @@ fn push_button(id: u32, button: pkg::PadButton) {
     expect(unsafe { sys::SDL_PushEvent(CPtr::from_ptr(addr_of(ev))) }, "SDL_PushEvent");
 }
 
+fn at(px: List<u32>, w: i32, x: i32, y: i32) -> u32 { px[(y * w + x) as usize] & 0xffffff }
+
+fn drawing(win: pkg::Window) throws {
+    using ren = try pkg::Renderer::new(win) {
+        expect(ren.name() != "", "renderer name");
+        expect(ren.output_size() == (320, 200), f"output {ren.output_size():?}");
+        ren.set_color(10, 20, 30);
+        ren.clear();
+        ren.set_color(255, 0, 0);
+        ren.fill(pkg::Rect { x: 4.0, y: 4.0, w: 8.0, h: 8.0 });
+        ren.text(100.0, 100.0, "hi");
+        ren.text(0.0, 0.0, "nul \0 in it");
+
+        // Four pixels: a list, an array and a slice.
+        using t = try pkg::Texture::new(ren, 2, 2, pkg::PIXEL_XRGB) {
+            t.set_scale_mode(pkg::SCALE_NEAREST);
+            expect(t.size() == (2, 2), "texture size");
+            let quad: List<u32> = [0xff0000, 0x00ff00, 0x0000ff, 0xffffff];
+            try t.update(quad);
+            ren.draw_at(t, pkg::Rect { x: 20.0, y: 20.0, w: 20.0, h: 20.0 });
+            let dark: [u32; 4] = [0x111111, 0x222222, 0x333333, 0x444444];
+            try t.update(dark);
+            ren.draw_part(t, pkg::Rect { x: 1.0, y: 1.0, w: 1.0, h: 1.0 }, pkg::Rect { x: 60.0, y: 20.0, w: 10.0, h: 10.0 });
+            let long: List<u32> = [0, 0xabcdef, 0xabcdef, 0xabcdef, 0xabcdef, 0];
+            try t.update(long[1:5]);
+            ren.draw_at(t, pkg::Rect { x: 80.0, y: 20.0, w: 10.0, h: 10.0 });
+            match try? t.update(long) {
+                none => {},
+                _ => panic("6 pixels for a 2x2 texture"),
+            }
+            let (px, w, h) = try ren.read_pixels();
+            expect(w == 320 && h == 200 && px.len() == 64000, f"pixels {w}x{h}");
+            for (x, y, want) in [
+                (2, 2, 0x0a141eu32), (5, 5, 0xff0000), (22, 22, 0xff0000), (38, 22, 0x00ff00), (22, 38, 0x0000ff),
+                (38, 38, 0xffffff), (65, 25, 0x444444), (85, 25, 0xabcdef),
+            ] {
+                expect(at(px, w, x, y) == want, f"pixel {x},{y} is {at(px, w, x, y):06x}, not {want:06x}");
+            }
+        }
+
+        // Half of white over black; opaque where the high byte is unread.
+        using t = try pkg::Texture::new(ren, 1, 1, pkg::PIXEL_ARGB) {
+            ren.set_color(0, 0, 0);
+            ren.clear();
+            let half: [u32; 1] = [0x80ffffff];
+            try t.update(half);
+            ren.draw(t);
+            let (px, w, _) = try ren.read_pixels();
+            expect(at(px, w, 160, 100) == 0x808080, f"blend {at(px, w, 160, 100):06x}");
+            t.set_tint(255, 0, 0);
+            ren.clear();
+            ren.draw(t);
+            let (px, w, _) = try ren.read_pixels();
+            expect(at(px, w, 160, 100) == 0x800000, f"tint {at(px, w, 160, 100):06x}");
+        }
+
+        // 160x144 in 320x200: whole multiples leave bars on every side.
+        try ren.set_logical_size(160, 144, pkg::FIT_INTEGER);
+        using t = try pkg::Texture::new(ren, 160, 144, pkg::PIXEL_XRGB) {
+            let screen: [u32; 23040] = [0x123456; 23040];
+            try t.update(screen);
+            ren.set_color(0, 0, 0);
+            ren.clear();
+            ren.draw(t);
+            ren.present();
+        }
+    }
+}
+
+fn sound() throws {
+    using out = try pkg::AudioOut::<i16>::open(48000, 2) {
+        expect(out.queued() == 0, "nothing queued");
+        let quiet: [i16; 960] = [0; 960];
+        try out.put(quiet);
+        try out.put(List::<i16>::with_capacity(0));
+        expect(out.queued() == 480, f"queued {out.queued()} frames");
+        let odd: List<i16> = [1, 2, 3];
+        match try? out.put(odd) {
+            none => {},
+            _ => panic("3 samples of 2 channels"),
+        }
+        out.clear();
+        expect(out.queued() == 0, "cleared");
+        out.set_volume(0.5);
+        try out.put(quiet);
+        try out.play();
+        let until = pkg::ticks_ns() + 5000000000;
+        while out.queued() > 0 && pkg::ticks_ns() < until { pkg::delay_ns(1000000); }
+        expect(out.queued() == 0, "the device takes what is queued");
+        try out.pause();
+    }
+    using out = try pkg::AudioOut::<f32>::open(44100, 1) {
+        let s: List<f32> = [0.0, 0.5, -0.5];
+        try out.put(s);
+        expect(out.queued() == 3, f"queued {out.queued()} f32 frames");
+    }
+}
+
+fn orphan() throws -> (pkg::Renderer, pkg::Texture) {
+    let win = try pkg::Window::new("late", 64, 64, pkg::WINDOW_HIDDEN);
+    let ren = try pkg::Renderer::new(win);
+    let t = try pkg::Texture::new(ren, 1, 1, pkg::PIXEL_XRGB);
+    (ren, t)
+}
+
+// The window goes first and takes both with it: SDL no longer knows
+// them, and calls on them do nothing.
+fn late_drops() throws {
+    let (ren, t) = try orphan();
+    ren.clear();
+    ren.draw(t);
+    ren.present();
+    let px: [u32; 1] = [0];
+    expect((try? t.update(px)) is none, "a texture of no renderer");
+}
+
+fn pacing() {
+    let clock = pkg::FrameClock::new(500.0);
+    let t0 = pkg::ticks_ns();
+    for _ in 0..10 { _ = clock.wait(); }
+    let took = pkg::ticks_ns() - t0;
+    expect(took >= 19900000, f"10 frames at 500 a second in {took} ns");
+    pkg::delay_ns(150000000);
+    expect(!clock.wait(), "late");
+    let t1 = pkg::ticks_ns();
+    _ = clock.wait();
+    expect(pkg::ticks_ns() - t1 >= 1000000, "starts over after a stall");
+}
+
 // One test: SDL wants a single thread for video and events.
 #[test]
 fn window_events_and_time() {
     expect(pkg::set_hint(sys::SDL_HINT_VIDEO_DRIVER, "dummy"), "hint");
-    using ctx = try! pkg::init(pkg::INIT_VIDEO | pkg::INIT_GAMEPAD) {
+    expect(pkg::set_hint(sys::SDL_HINT_AUDIO_DRIVER, "dummy"), "audio hint");
+    using ctx = try! pkg::init(pkg::INIT_VIDEO | pkg::INIT_GAMEPAD | pkg::INIT_AUDIO) {
         expect(ctx.flags() & pkg::INIT_VIDEO != 0, "flags");
         expect(pkg::platform() != "", "platform");
 
@@ -58,6 +188,7 @@ fn window_events_and_time() {
             // The dummy driver has no surface to give.
             let native = try? win.native();
             expect(native is none, "native");
+            try! drawing(win);
         }
 
         _ = pkg::poll_events();
@@ -91,6 +222,12 @@ fn window_events_and_time() {
         expect(pads.len() < 64, "gamepads");
         let bad = try? pkg::Gamepad::open(0xfffffff0);
         expect(bad is none, "bogus gamepad");
+
+        expect(pkg::key('z') == sys::SDLK_Z, "key");
+        expect(!pkg::is_held(pkg::KEY_SPACE) && !pkg::is_held(0xffffffff), "no key held");
+        try! late_drops();
+        try! sound();
+        pacing();
 
         let t0 = pkg::ticks_ns();
         pkg::delay_ns(2000000);
