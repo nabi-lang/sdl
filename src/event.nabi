@@ -3,7 +3,7 @@
 use pkg::context::text;
 use pkg::sys;
 use bare::mem::{MaybeUninit, transmute_unchecked};
-use bare::ptr::{CPtr, addr_of};
+use bare::ptr::{CPtr, ConstPtr, addr_of};
 
 pub const KEY_ESCAPE: u32 = sys::SDLK_ESCAPE;
 pub const KEY_SPACE: u32 = sys::SDLK_SPACE;
@@ -143,6 +143,21 @@ pub fn poll_events() -> List<Event> {
 
 /// The name of keycode `key` ("Escape", "A"); "" for none.
 pub fn key_name(key: u32) -> str { text(unsafe { sys::SDL_GetKeyName(key) }) }
+
+/// The keycode of the key typing `c` without modifiers: `key('z')`.
+pub fn key(c: char) -> u32 { c as u32 }
+
+/// Whether the key of keycode `key` is held now, as of the last
+/// `poll_event`.
+#[allow(redundant_cast)]
+pub fn is_held(key: u32) -> bool {
+    let at = unsafe { sys::SDL_GetScancodeFromKey(key, CPtr::null()) } as usize;
+    let n = 0i32;
+    match unsafe { sys::SDL_GetKeyboardState(CPtr::from_ptr(addr_of(n))) }.as_const() {
+        p: ConstPtr<bool> => at < n as usize && unsafe { p.as_many().read(at) },
+        none => false,
+    }
+}
 
 // SDL_Scancode is `c_int` under MSVC, `c_uint` elsewhere.
 #[allow(redundant_cast)]

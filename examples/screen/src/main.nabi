@@ -1,0 +1,76 @@
+//! `screen [frames]`: a 160x144 pixel screen, a tone and keys at 60
+//! frames a second. The arrow keys move the picture and the pitch, Z
+//! mutes, Esc quits.
+
+const WIDTH: usize = 160;
+const HEIGHT: usize = 144;
+const RATE: i32 = 48000;
+const FPS: f64 = 60.0;
+
+fn paint(ref screen: [u32; 23040], dx: i32, dy: i32) {
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let (u, v) = ((x as i32 + dx) as u32 & 0xff, (y as i32 + dy) as u32 & 0xff);
+            screen[y * WIDTH + x] = u << 16u32 | v << 8u32 | (u ^ v);
+        }
+    }
+}
+
+fn main() throws {
+    let args = std::env::args();
+    let limit = if args.len() > 1 { try args[1].parse::<u64>() } else { 0 };
+    using ctx = try sdl::init(sdl::INIT_VIDEO | sdl::INIT_AUDIO),
+    window = try sdl::Window::new("sdl screen", 640, 576, sdl::WINDOW_RESIZABLE),
+    ren = try sdl::Renderer::new(window),
+    picture = try sdl::Texture::new(ren, WIDTH as i32, HEIGHT as i32, sdl::PIXEL_XRGB),
+    out = try sdl::AudioOut::<f32>::open(RATE, 1) {
+        println(f"{sdl::platform()}, renderer {ren.name()}, subsystems {ctx.flags():#x}");
+        try ren.set_logical_size(WIDTH as i32, HEIGHT as i32, sdl::FIT_INTEGER);
+        picture.set_scale_mode(sdl::SCALE_NEAREST);
+        try out.play();
+        let screen: [u32; 23040] = [0; 23040];
+        let sound: List<f32> = [];
+        let (dx, dy, phase, mute, frame) = (0i32, 0i32, 0.0f32, false, 0u64);
+        let clock = sdl::FrameClock::new(FPS);
+        let running = true;
+        while running {
+            for e in sdl::poll_events() {
+                match e {
+                    _: sdl::Quit => running = false,
+                    k: sdl::Key if k.down && !k.repeat => match k.key {
+                        c if c == sdl::KEY_ESCAPE => running = false,
+                        c if c == sdl::key('z') => mute = !mute,
+                        _ => {},
+                    },
+                    _ => {},
+                }
+            }
+            if sdl::is_held(sdl::KEY_LEFT) { dx -= 1; }
+            if sdl::is_held(sdl::KEY_RIGHT) { dx += 1; }
+            if sdl::is_held(sdl::KEY_UP) { dy -= 1; }
+            if sdl::is_held(sdl::KEY_DOWN) { dy += 1; }
+            paint(ref screen, dx, dy);
+
+            // Three frames of sound ahead: no gaps, and a short delay.
+            let pitch = 220.0f32 + (dx.rem_euclid(220)) as f32;
+            while out.queued() < RATE as usize / 20 {
+                sound.clear();
+                for _ in 0..RATE / 60 {
+                    phase = (phase + pitch / RATE as f32).fract();
+                    sound.push(if mute { 0.0 } else if phase < 0.5 { 0.05 } else { -0.05 });
+                }
+                try out.put(sound);
+            }
+
+            try picture.update(screen);
+            ren.set_color(0, 0, 0);
+            ren.clear();
+            ren.draw(picture);
+            ren.present();
+            frame += 1;
+            if frame == limit { running = false; }
+            _ = clock.wait();
+        }
+        println(f"{frame} frames");
+    }
+}

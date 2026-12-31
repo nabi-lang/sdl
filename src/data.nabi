@@ -1,0 +1,33 @@
+//! Elements lent to SDL for one call.
+
+use bare::gc;
+use bare::mem::Pod;
+use bare::ptr::{CPtr, addr_of};
+
+/// A run of `T` SDL reads during a call: a `List<T>`, a `Slice<T>` or an
+/// array `[T; N]`.
+pub trait Data<T> {
+    /// The number of elements.
+    fn count(self) -> usize;
+    /// `f` with the first element's address, valid until it returns.
+    fn lend(self, f: fn(CPtr<T>) -> bool) -> bool;
+}
+
+impl<T: Pod> Data<T> for List<T> {
+    fn count(self) -> usize { self.len() }
+    fn lend(self, f: fn(CPtr<T>) -> bool) -> bool {
+        using pin = gc::pin(self) { f(CPtr::from_ptr(pin.as_data_ptr())) }
+    }
+}
+
+impl<T: Pod> Data<T> for Slice<T> {
+    fn count(self) -> usize { self.len() }
+    fn lend(self, f: fn(CPtr<T>) -> bool) -> bool {
+        using pin = gc::pin(self) { f(CPtr::from_ptr(pin.as_data_ptr())) }
+    }
+}
+
+impl<T: Pod, const N: usize> Data<T> for [T; N] {
+    fn count(self) -> usize { N }
+    fn lend(self, f: fn(CPtr<T>) -> bool) -> bool { f(CPtr::from_ptr(addr_of(self)).cast()) }
+}

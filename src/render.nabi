@@ -1,0 +1,218 @@
+//! 2D drawing: a window's renderer, and textures of pixels.
+
+use pkg::context::{SdlError, error, text};
+use pkg::data::Data;
+use pkg::sys;
+use pkg::window::Window;
+use bare::ffi::CString;
+use bare::ptr::{CPtr, ConstPtr, addr_of};
+
+/// How a texture's `u32` pixels are read: `PIXEL_*`.
+pub type PixelFormat = sys::SDL_PixelFormat;
+/// `0x00RRGGBB`, opaque (the high byte is not read).
+pub const PIXEL_XRGB: PixelFormat = sys::SDL_PIXELFORMAT_XRGB8888;
+/// `0xAARRGGBB`, blended over what is drawn already.
+pub const PIXEL_ARGB: PixelFormat = sys::SDL_PIXELFORMAT_ARGB8888;
+
+/// How a texture is stretched: `SCALE_*`.
+pub type ScaleMode = sys::SDL_ScaleMode;
+/// Square pixels.
+pub const SCALE_NEAREST: ScaleMode = sys::SDL_SCALEMODE_NEAREST;
+/// Smooth (what a new texture has).
+pub const SCALE_LINEAR: ScaleMode = sys::SDL_SCALEMODE_LINEAR;
+
+/// How a logical size fills the window: `FIT_*`.
+pub type Fit = sys::SDL_RendererLogicalPresentation;
+/// Stretched to the window.
+pub const FIT_STRETCH: Fit = sys::SDL_LOGICAL_PRESENTATION_STRETCH;
+/// As large as fits, with bars at the sides.
+pub const FIT_LETTERBOX: Fit = sys::SDL_LOGICAL_PRESENTATION_LETTERBOX;
+/// `FIT_LETTERBOX` by whole multiples only: every pixel the same size.
+pub const FIT_INTEGER: Fit = sys::SDL_LOGICAL_PRESENTATION_INTEGER_SCALE;
+
+/// A rectangle, `x`, `y` its top left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+}
+
+impl Rect {
+    fn raw(self) -> sys::SDL_FRect { sys::SDL_FRect { x: self.x, y: self.y, w: self.w, h: self.h } }
+}
+
+/// Draws into a window: nothing shows before `present`. Dropping it
+/// destroys it and its textures; drop it before its window.
+pub struct Renderer {
+    raw: CPtr<sys::SDL_Renderer>;
+}
+
+impl !Send for Renderer {}
+impl !Sync for Renderer {}
+
+impl Renderer {
+    /// A renderer for `window`, on SDL's choice of backend.
+    pub fn new(window: Window) throws (SdlError) -> Renderer {
+        let raw = unsafe { sys::SDL_CreateRenderer(window.raw(), CPtr::null()) };
+        if raw.is_null() {
+            throw error("SDL_CreateRenderer");
+        }
+        Renderer { raw }
+    }
+
+    /// The `SDL_Renderer*`, for `sys` calls; valid while `self` is.
+    pub fn raw(self) -> CPtr<sys::SDL_Renderer> { self.raw }
+
+    /// The backend: "metal", "opengl", "direct3d11", "software", ...
+    pub fn name(self) -> str { text(unsafe { sys::SDL_GetRendererName(self.raw) }) }
+
+    /// Wait for the display's refresh in `present`; `false` where the
+    /// driver cannot.
+    pub fn set_vsync(self, on: bool) -> bool { unsafe { sys::SDL_SetRenderVSync(self.raw, if on { 1 } else { 0 }) } }
+
+    /// Draw in coordinates of `w` x `h`, fitted to the window by `fit`.
+    pub fn set_logical_size(self, w: i32, h: i32, fit: Fit) throws (SdlError) {
+        if !unsafe { sys::SDL_SetRenderLogicalPresentation(self.raw, w, h, fit) } {
+            throw error("SDL_SetRenderLogicalPresentation");
+        }
+    }
+
+    /// The size drawn to, in pixels.
+    pub fn output_size(self) -> (i32, i32) {
+        let (w, h) = (0i32, 0i32);
+        unsafe { sys::SDL_GetRenderOutputSize(self.raw, CPtr::from_ptr(addr_of(w)), CPtr::from_ptr(addr_of(h))) };
+        (w, h)
+    }
+
+    /// The color of `clear`, `fill`, `outline`, `line` and `text`.
+    pub fn set_color(self, r: u8, g: u8, b: u8) { unsafe { sys::SDL_SetRenderDrawColor(self.raw, r, g, b, 255) }; }
+
+    /// The whole window in the color.
+    pub fn clear(self) { unsafe { sys::SDL_RenderClear(self.raw) }; }
+
+    pub fn fill(self, r: Rect) {
+        let raw = r.raw();
+        unsafe { sys::SDL_RenderFillRect(self.raw, CPtr::from_ptr(addr_of(raw))) };
+    }
+
+    pub fn outline(self, r: Rect) {
+        let raw = r.raw();
+        unsafe { sys::SDL_RenderRect(self.raw, CPtr::from_ptr(addr_of(raw))) };
+    }
+
+    pub fn line(self, x1: f32, y1: f32, x2: f32, y2: f32) { unsafe { sys::SDL_RenderLine(self.raw, x1, y1, x2, y2) }; }
+
+    /// `s` in SDL's built-in 8x8 font (ASCII), for debugging. Text from a
+    /// NUL on is not drawn.
+    pub fn text(self, x: f32, y: f32, s: str) {
+        let c = try? CString::new(s);
+        if let c: CString = c {
+            unsafe { sys::SDL_RenderDebugText(self.raw, x, y, c.as_cptr()) };
+        }
+    }
+
+    /// `t` over the whole window (or logical size).
+    pub fn draw(self, t: Texture) {
+        unsafe { sys::SDL_RenderTexture(self.raw, t.raw, CPtr::null(), CPtr::null()) };
+    }
+
+    /// `t` stretched to `to`.
+    pub fn draw_at(self, t: Texture, to: Rect) {
+        let raw = to.raw();
+        unsafe { sys::SDL_RenderTexture(self.raw, t.raw, CPtr::null(), CPtr::from_ptr(addr_of(raw))) };
+    }
+
+    /// The part `from` of `t` (in its pixels) stretched to `to`: a tile
+    /// or sprite of a sheet.
+    pub fn draw_part(self, t: Texture, from: Rect, to: Rect) {
+        let (a, b) = (from.raw(), to.raw());
+        unsafe { sys::SDL_RenderTexture(self.raw, t.raw, CPtr::from_ptr(addr_of(a)), CPtr::from_ptr(addr_of(b))) };
+    }
+
+    /// Show what was drawn since the last `present`. What the next frame
+    /// starts from is undefined: `clear` it or draw over all of it.
+    pub fn present(self) { unsafe { sys::SDL_RenderPresent(self.raw) }; }
+
+    /// What was drawn since the last `present`, with its size: pixels
+    /// `0xAARRGGBB`, row by row. Slow, for tests and screenshots.
+    pub fn read_pixels(self) throws (SdlError) -> (List<u32>, i32, i32) {
+        let got = unsafe { sys::SDL_RenderReadPixels(self.raw, CPtr::null()) };
+        if got.is_null() {
+            throw error("SDL_RenderReadPixels");
+        }
+        let s = unsafe { sys::SDL_ConvertSurface(got, PIXEL_ARGB) };
+        unsafe { sys::SDL_DestroySurface(got) };
+        let at = match s.as_const() {
+            p: ConstPtr<sys::SDL_Surface> => unsafe { p.read() },
+            none => throw error("SDL_ConvertSurface"),
+        };
+        let out: List<u32> = List::with_capacity((at.w * at.h) as usize);
+        if let px: ConstPtr<u32> = at.pixels.cast::<u32>().as_const() {
+            let many = px.as_many();
+            for y in 0..at.h as usize {
+                for x in 0..at.w as usize {
+                    out.push(unsafe { many.read(y * (at.pitch as usize / 4) + x) });
+                }
+            }
+        }
+        unsafe { sys::SDL_DestroySurface(s) };
+        (out, at.w, at.h)
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(ref self) { unsafe { sys::SDL_DestroyRenderer(self.raw) } }
+}
+
+/// A picture of `w` x `h` pixels its renderer draws. Dropping it
+/// destroys it; once its renderer is dropped, drawing it does nothing.
+pub struct Texture {
+    raw: CPtr<sys::SDL_Texture>;
+    w: i32;
+    h: i32;
+}
+
+impl !Send for Texture {}
+impl !Sync for Texture {}
+
+impl Texture {
+    /// A texture to `update` as often as every frame; what it holds
+    /// before the first `update` is undefined.
+    pub fn new(ren: Renderer, w: i32, h: i32, format: PixelFormat) throws (SdlError) -> Texture {
+        if format != PIXEL_XRGB && format != PIXEL_ARGB {
+            throw SdlError { what: "Texture::new", message: "the format is PIXEL_XRGB or PIXEL_ARGB" };
+        }
+        let raw = unsafe { sys::SDL_CreateTexture(ren.raw, format, sys::SDL_TEXTUREACCESS_STREAMING, w, h) };
+        if raw.is_null() {
+            throw error("SDL_CreateTexture");
+        }
+        Texture { raw, w, h }
+    }
+
+    /// The `SDL_Texture*`, for `sys` calls; valid while `self` is.
+    pub fn raw(self) -> CPtr<sys::SDL_Texture> { self.raw }
+
+    pub fn size(self) -> (i32, i32) { (self.w, self.h) }
+
+    /// Replace every pixel: `pixels` holds `w * h`, row by row.
+    pub fn update<D: Data<u32>>(self, pixels: D) throws (SdlError) {
+        let n = pixels.count();
+        if n != self.w as usize * self.h as usize {
+            throw SdlError { what: "Texture::update", message: f"{n} pixels for a {self.w}x{self.h} texture" };
+        }
+        if !pixels.lend(|p: CPtr<u32>| -> bool { unsafe { sys::SDL_UpdateTexture(self.raw, CPtr::null(), p.cast(), self.w * 4) } }) {
+            throw error("SDL_UpdateTexture");
+        }
+    }
+
+    pub fn set_scale_mode(self, mode: ScaleMode) { unsafe { sys::SDL_SetTextureScaleMode(self.raw, mode) }; }
+
+    /// Drawn with its colors times `r`, `g`, `b` over 255.
+    pub fn set_tint(self, r: u8, g: u8, b: u8) { unsafe { sys::SDL_SetTextureColorMod(self.raw, r, g, b) }; }
+}
+
+impl Drop for Texture {
+    fn drop(ref self) { unsafe { sys::SDL_DestroyTexture(self.raw) } }
+}

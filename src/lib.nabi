@@ -1,6 +1,7 @@
-//! SDL3 for Nabi: a window to draw in, the events of keyboard, mouse and
-//! gamepads as a sum type, and timing. `sys` is the whole SDL3 API as
-//! bindgen writes it, for what the safe layer does not cover.
+//! SDL3 for Nabi: a window to draw in, 2D drawing and textures, sound, the
+//! events of keyboard, mouse and gamepads as a sum type, and timing. `sys`
+//! is the whole SDL3 API as bindgen writes it, for what the safe layer
+//! does not cover.
 //!
 //! ```nabi norun
 //! using ctx = try sdl::init(sdl::INIT_VIDEO | sdl::INIT_GAMEPAD),
@@ -19,7 +20,7 @@
 //! ```
 //!
 //! SDL's video and event calls belong to the main thread: call them from
-//! `main`, never from a spawned task. Windows and gamepads are `!Send`.
+//! `main`, never from a spawned task. What it hands out is `!Send`.
 //!
 //! SDL is native only: on wasm the package builds empty, so code that
 //! uses it goes under `#[cfg(not(target_family = "wasm"))]`.
@@ -41,18 +42,28 @@ pub mod sys;
 
 // Native only: wasm has no SDL3 build.
 #[cfg(not(target_family = "wasm"))]
+mod audio;
+#[cfg(not(target_family = "wasm"))]
 mod context;
+#[cfg(not(target_family = "wasm"))]
+mod data;
 #[cfg(not(target_family = "wasm"))]
 mod event;
 #[cfg(not(target_family = "wasm"))]
 mod gamepad;
+#[cfg(not(target_family = "wasm"))]
+mod render;
 #[cfg(not(target_family = "wasm"))]
 mod time;
 #[cfg(not(target_family = "wasm"))]
 mod window;
 
 #[cfg(not(target_family = "wasm"))]
+pub use audio::{AudioOut, Sample};
+#[cfg(not(target_family = "wasm"))]
 pub use context::{INIT_AUDIO, INIT_EVENTS, INIT_GAMEPAD, INIT_JOYSTICK, INIT_VIDEO, Sdl, SdlError, error, init, platform, set_hint};
+#[cfg(not(target_family = "wasm"))]
+pub use data::Data;
 #[cfg(not(target_family = "wasm"))]
 pub use event::{AXIS_LEFTX, AXIS_LEFTY, AXIS_LEFT_TRIGGER, AXIS_RIGHTX, AXIS_RIGHTY, AXIS_RIGHT_TRIGGER};
 #[cfg(not(target_family = "wasm"))]
@@ -60,10 +71,12 @@ pub use event::{BUTTON_EAST, BUTTON_NORTH, BUTTON_SOUTH, BUTTON_START, BUTTON_WE
 #[cfg(not(target_family = "wasm"))]
 pub use event::{Event, GamepadAdded, GamepadAxis, GamepadButton, GamepadRemoved, Key, MouseButton, MouseMotion, MouseWheel, Other, PadAxis, PadButton, Quit, WindowResized, poll_event, poll_events};
 #[cfg(not(target_family = "wasm"))]
-pub use event::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_SPACE, KEY_UP, key_name};
+pub use event::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_SPACE, KEY_UP, is_held, key, key_name};
 #[cfg(not(target_family = "wasm"))]
 pub use gamepad::{Gamepad, gamepads};
 #[cfg(not(target_family = "wasm"))]
-pub use time::{delay_ns, performance_counter, performance_frequency, ticks_ns};
+pub use render::{FIT_INTEGER, FIT_LETTERBOX, FIT_STRETCH, Fit, PIXEL_ARGB, PIXEL_XRGB, PixelFormat, Rect, Renderer, SCALE_LINEAR, SCALE_NEAREST, ScaleMode, Texture};
+#[cfg(not(target_family = "wasm"))]
+pub use time::{FrameClock, delay_ns, performance_counter, performance_frequency, ticks_ns};
 #[cfg(not(target_family = "wasm"))]
 pub use window::{NativeHandle, WINDOW_FULLSCREEN, WINDOW_HIDDEN, WINDOW_HIGH_PIXEL_DENSITY, WINDOW_RESIZABLE, Window};

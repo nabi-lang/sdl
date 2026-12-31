@@ -1,0 +1,91 @@
+//! Sound: samples queued for the default output device.
+
+use pkg::context::{SdlError, error};
+use pkg::data::Data;
+use pkg::sys;
+use bare::mem::{Pod, size_of};
+use bare::ptr::{CPtr, addr_of};
+
+/// A sample type (every target is little-endian): `i16`, or `f32` from -1.0 to 1.0.
+pub trait Sample: Pod {
+    fn format() -> sys::SDL_AudioFormat;
+}
+
+impl Sample for i16 {
+    fn format() -> sys::SDL_AudioFormat { sys::SDL_AUDIO_S16LE }
+}
+
+impl Sample for f32 {
+    fn format() -> sys::SDL_AudioFormat { sys::SDL_AUDIO_F32LE }
+}
+
+/// Plays the samples put in it, in order; silence when it has none.
+/// Needs `INIT_AUDIO`. Dropping it stops the sound at once.
+pub struct AudioOut<T> {
+    raw: CPtr<sys::SDL_AudioStream>;
+    channels: i32;
+}
+
+impl<T> !Send for AudioOut<T> {}
+impl<T> !Sync for AudioOut<T> {}
+
+impl<T: Sample> AudioOut<T> {
+    /// The default device, fed `rate` frames a second of `channels`
+    /// samples each (left, right for 2). SDL converts to what the device
+    /// takes. Paused until `play`.
+    pub fn open(rate: i32, channels: i32) throws (SdlError) -> AudioOut<T> {
+        let spec = sys::SDL_AudioSpec { format: T::format(), channels, freq: rate };
+        let raw = unsafe {
+            sys::SDL_OpenAudioDeviceStream(sys::SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, CPtr::from_ptr(addr_of(spec)), none, CPtr::null())
+        };
+        if raw.is_null() {
+            throw error("SDL_OpenAudioDeviceStream");
+        }
+        AudioOut { raw, channels }
+    }
+
+    /// The `SDL_AudioStream*`, for `sys` calls; valid while `self` is.
+    pub fn raw(self) -> CPtr<sys::SDL_AudioStream> { self.raw }
+
+    pub fn play(self) throws (SdlError) {
+        if !unsafe { sys::SDL_ResumeAudioStreamDevice(self.raw) } {
+            throw error("SDL_ResumeAudioStreamDevice");
+        }
+    }
+
+    /// Stop, keeping what is queued for the next `play`.
+    pub fn pause(self) throws (SdlError) {
+        if !unsafe { sys::SDL_PauseAudioStreamDevice(self.raw) } {
+            throw error("SDL_PauseAudioStreamDevice");
+        }
+    }
+
+    /// Queue `samples`, whole frames of them. Never waits: watch `queued`
+    /// to keep the delay short.
+    pub fn put<D: Data<T>>(self, samples: D) throws (SdlError) {
+        let n = samples.count();
+        if n % self.channels as usize != 0 {
+            throw SdlError { what: "AudioOut::put", message: f"{n} samples are not whole frames of {self.channels}" };
+        }
+        let bytes = (n * size_of::<T>()) as i32;
+        if !samples.lend(|p: CPtr<T>| -> bool { unsafe { sys::SDL_PutAudioStreamData(self.raw, p.cast(), bytes) } }) {
+            throw error("SDL_PutAudioStreamData");
+        }
+    }
+
+    /// Frames queued and not yet taken by the device.
+    pub fn queued(self) -> usize {
+        let bytes = unsafe { sys::SDL_GetAudioStreamQueued(self.raw) };
+        bytes.max(0) as usize / (size_of::<T>() * self.channels as usize)
+    }
+
+    /// Forget what is queued.
+    pub fn clear(self) { unsafe { sys::SDL_ClearAudioStream(self.raw) }; }
+
+    /// 1.0 as put, 0.0 silent.
+    pub fn set_volume(self, volume: f32) { unsafe { sys::SDL_SetAudioStreamGain(self.raw, volume) }; }
+}
+
+impl<T> Drop for AudioOut<T> {
+    fn drop(ref self) { unsafe { sys::SDL_DestroyAudioStream(self.raw) } }
+}

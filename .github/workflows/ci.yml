@@ -83,6 +83,12 @@ jobs:
       - name: Build examples/input
         working-directory: examples/input
         run: nabi build
+      - name: Run examples/screen without a display
+        working-directory: examples/screen
+        env:
+          SDL_VIDEO_DRIVER: dummy
+          SDL_AUDIO_DRIVER: dummy
+        run: nabi run -- 60
 
   # The one required check: passes when every job passed or was skipped.
   ci-gate:
